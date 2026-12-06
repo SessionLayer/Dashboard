@@ -11,7 +11,7 @@ function b64url(value: object): string {
     .replace(/=+$/, '');
 }
 
-function testJwt(): string {
+function testJwt(nonce: string): string {
   const payload = {
     sub: 'e2e-admin@corp',
     name: 'E2E Admin',
@@ -23,6 +23,7 @@ function testJwt(): string {
       'request:approve',
     ],
     exp: Math.floor(Date.now() / 1000) + 3600,
+    nonce,
   };
   return `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url(payload)}.`;
 }
@@ -95,9 +96,11 @@ async function stubControlPlane(page: Page): Promise<void> {
 }
 
 async function signIn(page: Page): Promise<void> {
+  let nonce = '';
   await page.route('**/authorize?*', (route) => {
-    const state =
-      new URL(route.request().url()).searchParams.get('state') ?? '';
+    const params = new URL(route.request().url()).searchParams;
+    const state = params.get('state') ?? '';
+    nonce = params.get('nonce') ?? '';
     return route.fulfill({
       status: 302,
       headers: {
@@ -107,7 +110,11 @@ async function signIn(page: Page): Promise<void> {
   });
   await page.route('**/oauth2/token', (route) =>
     route.fulfill({
-      json: { id_token: testJwt(), token_type: 'Bearer', expires_in: 3600 },
+      json: {
+        id_token: testJwt(nonce),
+        token_type: 'Bearer',
+        expires_in: 3600,
+      },
       headers: CORS,
     }),
   );

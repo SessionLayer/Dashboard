@@ -102,17 +102,17 @@ export async function exchangeCode(
   }
   const json = (await res.json()) as {
     id_token?: unknown;
-    access_token?: unknown;
     expires_in?: unknown;
   };
-  const bearer =
-    (typeof json.id_token === 'string' ? json.id_token : undefined) ??
-    (typeof json.access_token === 'string' ? json.access_token : undefined);
-  if (bearer === undefined) {
-    throw new Error('Token response contained no id_token or access_token');
+  // Only an ID token can be bound to this sign-in (its nonce is checked by the
+  // caller); an access token carries no nonce, so it is never a fallback.
+  if (typeof json.id_token !== 'string' || json.id_token === '') {
+    throw new Error(
+      'Token response contained no id_token; the identity provider must return an OpenID Connect ID token (is "openid" in the scope?).',
+    );
   }
   return {
-    bearer,
+    bearer: json.id_token,
     expiresIn:
       typeof json.expires_in === 'number' ? json.expires_in : undefined,
   };

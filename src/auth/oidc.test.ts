@@ -52,7 +52,7 @@ describe('OIDC PKCE helpers', () => {
     expect(set.expiresIn).toBe(3600);
   });
 
-  it('falls back to the access token when no ID token is returned', async () => {
+  it('refuses a token response that carries only an access token', async () => {
     server.use(
       http.post(testOidcConfig.tokenEndpoint, () =>
         HttpResponse.json({
@@ -61,8 +61,9 @@ describe('OIDC PKCE helpers', () => {
         }),
       ),
     );
-    const set = await exchangeCode(testOidcConfig, 'c', 'v');
-    expect(set.bearer).toBe('ACCESS.ONLY');
+    await expect(exchangeCode(testOidcConfig, 'c', 'v')).rejects.toThrow(
+      /no id_token/i,
+    );
   });
 
   it('throws on a failed token exchange', async () => {
