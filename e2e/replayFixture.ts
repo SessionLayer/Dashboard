@@ -1,10 +1,22 @@
-// GENERATED fixture: a SLREC1-sealed asciicast + its matching customer
-// private key, for the CSP recording-replay e2e (e2e/csp.spec.ts). The key
-// decrypts only this object; it is a throwaway P-256 key, not a secret.
+// GENERATED fixture: an SLREC2 object sealed by the SLREC2 reference writer,
+// the Control Plane record that anchors it, and the customer private key that
+// opens it, for the CSP recording-replay e2e (e2e/csp.spec.ts). The key is a
+// throwaway P-256 test key that protects nothing.
+export const RECORDING_ID = '11111111-1111-1111-1111-111111111111';
+export const SESSION_ID = '22222222-2222-2222-2222-222222222222';
 export const SEALED_B64 =
-  'U0xSRUMxAQAAQQRuL587Vr1VrEt8CHvrZswuAaWCQB3v+FlyleZQMmUESaMbobJa1H1tmWF49e4DvceGZZ0n4US0gzPFiQzmxT03Si08wrUXobmfLuOVADAbpJeD0bKxb5O81bkeqC6k/3w/LsEcB/nDST+mCci/XAQov1asnoUWRksNM1eUEIAAAAAkQOW7/707iyUul1PNEwaOcer3dpD+ejFPYYE9d7zd51K3DfV+AAAAJL+CMeG7emv73UxbEKzV6yXN3fANqkk7EUGyCyefVhNlUQs2PQAAAJHD0/5k/wk4HAp/9umixdA0NQUnJTfQJCrvtkuwwK3nMWU1k4qnYDc5Ez9pT1/RDNo0BsbVe0tG1RJAZ+fR3IGfsAxkNFBlg05NN89lDOHlGVDBFYHxJ8jlLTLJwMbu38fViu3CDHt83KEQgbs2Jllwtft8+OlCBIQf3PkJN32ZW6jyvq5SL3geHyU40g2PiHrN';
-export const SEALED_SIZE = 366;
+  'U0xSRUMyAQAAABAA1jN/wcw9SOAO/gVHv6RPRjbq1Ckp9gajSAIHEpBTzs0AQQS47R/cWA2I1FbjavJzkvtTavM59Ear9oW3J6pWa2FvATkFAyxGSPdpaN3wJE8n5y1lRmyTI3n/WJvcMQL1VDjmADDt4/5a9giZI5GevRBu12gavSw2c5fXkD0JaTE7R+Jj5hNvTp3aS036re9LRvPvokIAAAAB4+dgX3LVtrmS7OE5/P6zw0zDJgsEzzuQ0EopdqIIwBB8fTB8fhcdIt+ud1lcF4x6BW2OW++FhXkUnlYg+XsM3qcbaFgiGdeTC0mQCywWoBs1RNTp9VRUFIq6GXIBtXqIoI1CkUaKkJUQd/7nbFdfNqAeKUPCEe9h+SIoDpCEvpZdDTjdmIrZEgm0tlhcKnKi8ysVGTRzojuv4PDGni+FYnFECpcoKG1//h7ltkV1lXFwUILkAsJqO3Gt5sAIpE7U+UFsHQNCslew1q8RDpcSNPHLKROZbF9zf5i7yWrBEXOCfaoKmR7QrvxYXRHRDAVp9a+WN+P7ad6HNTZcyREwPOZ1bRwwh3V5awP9Y/AmY2+eCxEH3zY1gt35YBQtS48x5ZB35xHbeAGhUASA38ws4z47UY97x85QsEIeUfOv8Aaxui/ikbAxOmEp6pe2ojSAwGqjJDVoOS7nV+OuMTuLO9hJNW2Lhd4kcLDSEktjZmAr47MsSPMdjB7Cv41u/dxbZkv3JZnSXK1gsVDNHyg+87FuRdbPZVHSmbugsGgeXFNQYeymFOdc49dX1/LIo37liK26rFoOdYb8aAxnw1UBh0BnUdWalCqTljygWWRHTDBnOGl80JLBgPct6D7J2P6vxrXKjAEAAABB1V+y0te93Dxb0yFR6LLF1BqP682XTEZP6Unllieleh2eRSfchfVnOOaTu/VoNI+IzvXJYxxZejCWeIaXqTLI9Qo=';
+export const RECORD = {
+  sizeBytes: 719,
+  contentDigest:
+    'sha256:9f457138322a0c2385b9500171e264f79ce8b435183e14f0d0b18d367101fff9',
+  hashChainHead:
+    'sha256:2119188f6be894d7796ea45dec23d00e348eff560ff0f65658c92f30b9f855e5',
+  kid: 'd6337fc1cc3d48e00efe0547bfa44f4636ead42929f606a3480207129053cecd',
+  containerFormat: 'slrec2',
+  objectVersionId: 'v1',
+} as const;
 export const KEY_PEM =
-  '-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgmtYdDuV8LgBnCTv6\nAZlMjDEyIo/1tP89EkV+F3jZdMOhRANCAASmtKcByU1T9qY/wi9TlYHbq1MqTIsQ\n1hVCXC8l3gn2EONA23VRWPxyzJDFd0i77VmWmiN6i0YqPexPiQ0MLNRp\n-----END PRIVATE KEY-----\n';
+  '-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgzEtE80r33FSLPLVs\nal+iKr5wlEQB4f1sQwO77EVRzPihRANCAARTuY818D7l3LGJNOv5kf4tPCkm9Y1+\ndqelAg6bcGMnMkpq/KTnO9UU4QIFURXEjg5tHmdiBy6bZGFQpb179wfD\n-----END PRIVATE KEY-----\n';
 export const EXPECTED_OUTPUT = 'zz-e2e-decrypted-ok';
-export const EXPECTED_MARKER = 'sftp: GET /etc/hosts (312 bytes)';
+export const EXPECTED_MARKER = 'read /etc/hosts (312 bytes)';

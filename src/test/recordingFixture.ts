@@ -1,18 +1,28 @@
 /**
- * TEST-ONLY: seals an asciicast into a SLREC1 object (mirror of slrec.ts encrypt).
+ * TEST-ONLY: seals a payload into an SLREC2 object
+ * (`contracts/recording/slrec-v2.md`), the way the Gateway does, so UI and
+ * pipeline tests can produce objects with chosen content. It shares the HPKE
+ * key schedule with the reader; the reader's agreement with an independent
+ * implementation is what `src/crypto/slrecConformance.test.ts` proves.
  */
 
-const MAGIC = new TextEncoder().encode('SLREC1');
-const ALG_ECIES_P256 = 1;
-const KEK_INFO = new TextEncoder().encode(
-  'SessionLayer/recording/ECIES-P256-HKDF-SHA256/kek/v1',
-);
-const WRAP_AAD = new TextEncoder().encode(
-  'SessionLayer/recording/data-key-wrap/v1',
-);
+import { buf, concat, concatAll, keySchedule } from '../crypto/hpke';
+import {
+  canonicalSpki,
+  frameAad,
+  frameNonce,
+  hashChain,
+  hpkeInfo,
+  kidOfPoint,
+  toHex,
+} from '../crypto/slrec';
+
+const encoder = new TextEncoder();
 
 export interface CustomerKeypair {
   spki: Uint8Array;
+  /** The uncompressed public point. */
+  point: Uint8Array;
   privateKeyPem: string;
   pkcs8: Uint8Array;
 }
@@ -32,147 +42,205 @@ export async function generateCustomerKeypair(): Promise<CustomerKeypair> {
     true,
     ['deriveBits'],
   );
-  const spki = new Uint8Array(
-    await crypto.subtle.exportKey('spki', kp.publicKey),
+  const point = new Uint8Array(
+    await crypto.subtle.exportKey('raw', kp.publicKey),
   );
   const pkcs8 = new Uint8Array(
     await crypto.subtle.exportKey('pkcs8', kp.privateKey),
   );
-  return { spki, pkcs8, privateKeyPem: toPem(pkcs8, 'PRIVATE KEY') };
+  return {
+    spki: canonicalSpki(point),
+    point,
+    pkcs8,
+    privateKeyPem: toPem(pkcs8, 'PRIVATE KEY'),
+  };
 }
 
-function counterNonce(index: number): ArrayBuffer {
-  const n = new Uint8Array(12);
-  new DataView(n.buffer).setBigUint64(4, BigInt(index));
-  return n.buffer;
-}
-function frameAad(index: number): ArrayBuffer {
-  const a = new Uint8Array(8);
-  new DataView(a.buffer).setBigUint64(0, BigInt(index));
-  return a.buffer;
-}
-
-function toArrayBuffer(view: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(view.byteLength);
-  copy.set(view);
-  return copy.buffer;
-}
-
-function concat(parts: Uint8Array[]): Uint8Array {
-  const total = parts.reduce((n, p) => n + p.length, 0);
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const p of parts) {
-    out.set(p, off);
-    off += p.length;
-  }
-  return out;
+/** An asciicast v2 payload with the SLREC2 header record (R3). */
+export function asciicastPayload(
+  recordingId: string,
+  events: [number, string, string][],
+  size: { width: number; height: number } = { width: 80, height: 24 },
+): string {
+  const header = JSON.stringify({
+    version: 2,
+    width: size.width,
+    height: size.height,
+    timestamp: 1700000000,
+    sessionlayer: {
+      recording_id: recordingId,
+      session_id: '0d9e8f7a-6b5c-4d3e-8f21-0a1b2c3d4e5f',
+    },
+  });
+  return [header, ...events.map((e) => JSON.stringify(e))]
+    .map((line) => `${line}\n`)
+    .join('');
 }
 
-export async function sealAsciicast(
-  spki: Uint8Array,
-  text: string,
-  chunkSizes?: number[],
+export interface SealOptions {
+  framePtMax?: number;
+  /** Plaintext length of each DATA frame; the rest goes in frames of `framePtMax`. */
+  chunkSizes?: number[];
+  /** The trailer status; `complete` by default. */
+  status?: 'complete' | 'truncated';
+  /** Leave the FINAL frame off, as an interrupted upload would. */
+  omitFinal?: boolean;
+}
+
+async function aesGcm(
+  key: CryptoKey,
+  iv: Uint8Array,
+  aad: Uint8Array,
+  pt: Uint8Array,
 ): Promise<Uint8Array> {
-  const plaintext = new TextEncoder().encode(text);
-
-  const rawDataKey = crypto.getRandomValues(new Uint8Array(32));
-  const dataKey = await crypto.subtle.importKey(
-    'raw',
-    rawDataKey.slice().buffer,
-    'AES-GCM',
-    false,
-    ['encrypt'],
+  return new Uint8Array(
+    await crypto.subtle.encrypt(
+      {
+        name: 'AES-GCM',
+        iv: buf(iv),
+        additionalData: buf(aad),
+        tagLength: 128,
+      },
+      key,
+      buf(pt),
+    ),
   );
+}
 
-  const customerPub = await crypto.subtle.importKey(
-    'spki',
-    spki.slice().buffer,
-    { name: 'ECDH', namedCurve: 'P-256' },
-    false,
-    [],
-  );
+function u16(n: number): Uint8Array {
+  return new Uint8Array([(n >> 8) & 0xff, n & 0xff]);
+}
+
+function u32(n: number): Uint8Array {
+  const b = new Uint8Array(4);
+  new DataView(b.buffer).setUint32(0, n);
+  return b;
+}
+
+export async function sealRecording(
+  recipientPoint: Uint8Array,
+  payload: Uint8Array | string,
+  opts: SealOptions = {},
+): Promise<Uint8Array> {
+  const p = typeof payload === 'string' ? encoder.encode(payload) : payload;
+  const framePtMax = opts.framePtMax ?? 4096;
+
   const eph = await crypto.subtle.generateKey(
     { name: 'ECDH', namedCurve: 'P-256' },
     true,
     ['deriveBits'],
   );
-  const ephPubRaw = new Uint8Array(
+  const enc = new Uint8Array(
     await crypto.subtle.exportKey('raw', eph.publicKey),
   );
-  const shared = await crypto.subtle.deriveBits(
-    { name: 'ECDH', public: customerPub },
-    eph.privateKey,
-    256,
+  const pkR = await crypto.subtle.importKey(
+    'raw',
+    buf(recipientPoint),
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    [],
   );
-  const info = new Uint8Array(KEK_INFO.length + ephPubRaw.length);
-  info.set(KEK_INFO, 0);
-  info.set(ephPubRaw, KEK_INFO.length);
-  const ikm = await crypto.subtle.importKey('raw', shared, 'HKDF', false, [
-    'deriveBits',
-  ]);
-  const kekBits = await crypto.subtle.deriveBits(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info },
-    ikm,
-    256,
-  );
-  const kek = await crypto.subtle.importKey('raw', kekBits, 'AES-GCM', false, [
-    'encrypt',
-  ]);
-
-  const wrapNonce = crypto.getRandomValues(new Uint8Array(12));
-  const wrapped = new Uint8Array(
-    await crypto.subtle.encrypt(
-      {
-        name: 'AES-GCM',
-        iv: toArrayBuffer(wrapNonce),
-        additionalData: toArrayBuffer(WRAP_AAD),
-        tagLength: 128,
-      },
-      kek,
-      toArrayBuffer(rawDataKey),
+  const dh = new Uint8Array(
+    await crypto.subtle.deriveBits(
+      { name: 'ECDH', public: pkR },
+      eph.privateKey,
+      256,
     ),
   );
-
-  const header = concat([
-    MAGIC,
-    Uint8Array.from([ALG_ECIES_P256, 0]),
-    Uint8Array.from([(ephPubRaw.length >> 8) & 0xff, ephPubRaw.length & 0xff]),
-    ephPubRaw,
-    wrapNonce,
-    Uint8Array.from([(wrapped.length >> 8) & 0xff, wrapped.length & 0xff]),
-    wrapped,
-  ]);
+  const prefix = concat(
+    encoder.encode('SLREC2'),
+    new Uint8Array([0x01, 0x00]),
+    u32(framePtMax),
+    await kidOfPoint(recipientPoint),
+    u16(65),
+    enc,
+    u16(48),
+  );
+  const ctx = await keySchedule(
+    dh,
+    enc,
+    recipientPoint,
+    await hpkeInfo(prefix),
+  );
+  const rawDataKey = crypto.getRandomValues(new Uint8Array(32));
+  const hpkeKey = await crypto.subtle.importKey(
+    'raw',
+    buf(ctx.key),
+    'AES-GCM',
+    false,
+    ['encrypt'],
+  );
+  const wrapped = await aesGcm(
+    hpkeKey,
+    ctx.baseNonce,
+    new Uint8Array(0),
+    rawDataKey,
+  );
+  const dataKey = await crypto.subtle.importKey(
+    'raw',
+    buf(rawDataKey),
+    'AES-GCM',
+    false,
+    ['encrypt'],
+  );
 
   const chunks: Uint8Array[] = [];
-  if (chunkSizes === undefined) {
-    chunks.push(plaintext);
-  } else {
-    let off = 0;
-    for (const size of chunkSizes) {
-      chunks.push(plaintext.subarray(off, off + size));
-      off += size;
-    }
-    if (off < plaintext.length) chunks.push(plaintext.subarray(off));
+  let off = 0;
+  for (const size of opts.chunkSizes ?? []) {
+    chunks.push(p.subarray(off, off + size));
+    off += size;
+  }
+  for (; off < p.length; off += framePtMax) {
+    chunks.push(p.subarray(off, Math.min(p.length, off + framePtMax)));
   }
 
-  const frames: Uint8Array[] = [header];
+  const out: Uint8Array[] = [prefix, wrapped];
   for (const [i, chunk] of chunks.entries()) {
-    const ct = new Uint8Array(
-      await crypto.subtle.encrypt(
-        {
-          name: 'AES-GCM',
-          iv: counterNonce(i),
-          additionalData: frameAad(i),
-          tagLength: 128,
-        },
-        dataKey,
-        toArrayBuffer(chunk),
-      ),
-    );
-    const lenPrefix = new Uint8Array(4);
-    new DataView(lenPrefix.buffer).setUint32(0, ct.length);
-    frames.push(lenPrefix, ct);
+    const ct = await aesGcm(dataKey, frameNonce(i, 0), frameAad(i, 0), chunk);
+    out.push(new Uint8Array([0x00]), u32(ct.length), ct);
   }
-  return concat(frames);
+  if (opts.omitFinal !== true) {
+    const chain = await hashChain(p);
+    const trailer = new Uint8Array(49);
+    const tv = new DataView(trailer.buffer);
+    trailer[0] = opts.status === 'truncated' ? 0x01 : 0x00;
+    tv.setBigUint64(1, BigInt(p.length));
+    tv.setBigUint64(9, BigInt(chain.count));
+    trailer.set(chain.head, 17);
+    const n = chunks.length;
+    const ct = await aesGcm(dataKey, frameNonce(n, 1), frameAad(n, 1), trailer);
+    out.push(new Uint8Array([0x01]), u32(ct.length), ct);
+  }
+  return concatAll(out);
+}
+
+/**
+ * The Control Plane's record of a sealed object, as `RecordingResource`
+ * fields: what the Gateway reports at `FinalizeRecording`.
+ */
+export async function anchorFor(
+  object: Uint8Array,
+  payload: Uint8Array | string,
+  recipientPoint: Uint8Array,
+  status: 'finalized' | 'truncated' = 'finalized',
+): Promise<{
+  status: 'finalized' | 'truncated';
+  sizeBytes: number;
+  contentDigest: string;
+  hashChainHead: string;
+  kid: string;
+  containerFormat: 'slrec2';
+}> {
+  const p = typeof payload === 'string' ? encoder.encode(payload) : payload;
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', buf(object)),
+  );
+  return {
+    status,
+    sizeBytes: object.length,
+    contentDigest: `sha256:${toHex(digest)}`,
+    hashChainHead: `sha256:${toHex((await hashChain(p)).head)}`,
+    kid: toHex(await kidOfPoint(recipientPoint)),
+    containerFormat: 'slrec2',
+  };
 }
