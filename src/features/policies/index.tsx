@@ -81,10 +81,6 @@ const demoBreakglassPolicies: BreakglassPolicyResource[] = [
   {
     id: '018f0000-0000-7000-8000-0000000000b1',
     name: 'emergency',
-    recordingStrict: true,
-    alertTarget: '#security-alerts',
-    reviewRequired: true,
-    authPath: 'fido2',
     origin: 'default',
     version: 1,
   },

@@ -4,44 +4,32 @@ import {
   Dialog,
   ConfirmDialog,
   Button,
-  Badge,
   DetailList,
   Detail,
   Time,
   TextField,
-  SelectField,
-  CheckboxField,
   type Column,
 } from '../../ui';
 import { useCan } from '../../auth/AuthContext';
-import type {
-  BreakglassAuthPath,
-  BreakglassPolicyResource,
-} from '../../api/types';
+import type { BreakglassPolicyResource } from '../../api/types';
 import { CrudScreen, OriginBadge, FormDialog } from './common';
-import { AUTH_PATH_OPTIONS } from './helpers';
 import {
   useBreakglassPolicies,
   useCreateBreakglassPolicy,
-  useUpdateBreakglassPolicy,
   useDeleteBreakglassPolicy,
 } from './hooks';
 
 const PERM = 'breakglass:manage';
 
-function yesNo(value: boolean) {
-  return value ? (
-    <Badge tone="pass">Yes</Badge>
-  ) : (
-    <Badge tone="neutral">No</Badge>
-  );
-}
+// Break-glass behaviour is fixed by the Control Plane, so a policy is only a
+// name that activations reference; there is nothing to edit after creation.
+const FIXED_BEHAVIOUR =
+  'Every break-glass session is recorded in strict mode, raises the breakglass.authenticated audit event and awaits review; both the FIDO2 key and the offline-code paths are always available.';
 
 type View =
   | { kind: 'none' }
   | { kind: 'new' }
   | { kind: 'detail'; row: BreakglassPolicyResource }
-  | { kind: 'edit'; row: BreakglassPolicyResource }
   | { kind: 'delete'; row: BreakglassPolicyResource };
 
 export function BreakglassPoliciesScreen() {
@@ -51,13 +39,6 @@ export function BreakglassPoliciesScreen() {
 
   const columns: Column<BreakglassPolicyResource>[] = [
     { header: 'Name', cell: (r) => r.name },
-    { header: 'Alert target', cell: (r) => r.alertTarget },
-    {
-      header: 'Auth path',
-      cell: (r) => <Badge tone="info">{r.authPath}</Badge>,
-    },
-    { header: 'Recording-strict', cell: (r) => yesNo(r.recordingStrict) },
-    { header: 'Review required', cell: (r) => yesNo(r.reviewRequired) },
     { header: 'Origin', cell: (r) => <OriginBadge origin={r.origin} /> },
     { header: 'Version', cell: (r) => r.version, align: 'right' },
   ];
@@ -66,7 +47,7 @@ export function BreakglassPoliciesScreen() {
     <>
       <CrudScreen
         title="Break-glass policies"
-        description="Emergency-access paths: recording-strict, alert target, review, and IdP-independent auth."
+        description={`Named records that break-glass activations reference. ${FIXED_BEHAVIOUR}`}
         newLabel="New break-glass policy…"
         canWrite={canWrite}
         onNew={() => {
@@ -86,9 +67,6 @@ export function BreakglassPoliciesScreen() {
         <BreakglassDetail
           row={view.row}
           canWrite={canWrite}
-          onEdit={() => {
-            setView({ kind: 'edit', row: view.row });
-          }}
           onDelete={() => {
             setView({ kind: 'delete', row: view.row });
           }}
@@ -98,9 +76,8 @@ export function BreakglassPoliciesScreen() {
         />
       )}
 
-      {(view.kind === 'new' || view.kind === 'edit') && (
+      {view.kind === 'new' && (
         <BreakglassForm
-          resource={view.kind === 'edit' ? view.row : undefined}
           onClose={() => {
             setView({ kind: 'none' });
           }}
@@ -122,13 +99,11 @@ export function BreakglassPoliciesScreen() {
 function BreakglassDetail({
   row,
   canWrite,
-  onEdit,
   onDelete,
   onClose,
 }: {
   row: BreakglassPolicyResource;
   canWrite: boolean;
-  onEdit: () => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
@@ -138,23 +113,14 @@ function BreakglassDetail({
       onClose={onClose}
       footer={
         canWrite ? (
-          <>
-            <Button onClick={onEdit}>Edit</Button>
-            <Button variant="danger" onClick={onDelete}>
-              Delete
-            </Button>
-          </>
+          <Button variant="danger" onClick={onDelete}>
+            Delete
+          </Button>
         ) : undefined
       }
     >
       <DetailList>
         <Detail label="Name">{row.name}</Detail>
-        <Detail label="Auth path">
-          <Badge tone="info">{row.authPath}</Badge>
-        </Detail>
-        <Detail label="Alert target">{row.alertTarget}</Detail>
-        <Detail label="Recording-strict">{yesNo(row.recordingStrict)}</Detail>
-        <Detail label="Review required">{yesNo(row.reviewRequired)}</Detail>
         <Detail label="Origin">
           <OriginBadge origin={row.origin} />
         </Detail>
@@ -166,90 +132,28 @@ function BreakglassDetail({
           <Time value={row.updatedAt} />
         </Detail>
       </DetailList>
+      <p className="muted">{FIXED_BEHAVIOUR}</p>
     </Dialog>
   );
 }
 
-function BreakglassForm({
-  resource,
-  onClose,
-}: {
-  resource?: BreakglassPolicyResource;
-  onClose: () => void;
-}) {
-  const editing = resource !== undefined;
+function BreakglassForm({ onClose }: { onClose: () => void }) {
   const create = useCreateBreakglassPolicy();
-  const update = useUpdateBreakglassPolicy();
-  const mutation = editing ? update : create;
-
-  const [name, setName] = useState(resource?.name ?? '');
-  const [alertTarget, setAlertTarget] = useState(resource?.alertTarget ?? '');
-  const [authPath, setAuthPath] = useState<BreakglassAuthPath>(
-    resource?.authPath ?? 'fido2',
-  );
-  const [recordingStrict, setRecordingStrict] = useState(
-    resource?.recordingStrict ?? true,
-  );
-  const [reviewRequired, setReviewRequired] = useState(
-    resource?.reviewRequired ?? true,
-  );
-
-  const nameValid = editing || name.trim() !== '';
-  const valid = nameValid && alertTarget.trim() !== '';
-
-  const submit = () => {
-    const shared = { recordingStrict, alertTarget, reviewRequired, authPath };
-    if (editing) {
-      update.mutate(
-        { id: resource.id, body: { ...shared, version: resource.version } },
-        { onSuccess: onClose },
-      );
-    } else {
-      create.mutate({ name, ...shared }, { onSuccess: onClose });
-    }
-  };
+  const [name, setName] = useState('');
 
   return (
     <FormDialog
-      title={editing ? 'Edit break-glass policy' : 'New break-glass policy'}
-      pending={mutation.isPending}
-      error={mutation.error}
-      submitDisabled={!valid}
-      onSubmit={submit}
+      title="New break-glass policy"
+      pending={create.isPending}
+      error={create.error}
+      submitDisabled={name.trim() === ''}
+      onSubmit={() => {
+        create.mutate({ name }, { onSuccess: onClose });
+      }}
       onClose={onClose}
     >
-      {editing ? (
-        <DetailList>
-          <Detail label="Name">{resource.name}</Detail>
-        </DetailList>
-      ) : (
-        <TextField label="Name" required value={name} onChange={setName} />
-      )}
-      <TextField
-        label="Alert target"
-        required
-        value={alertTarget}
-        onChange={setAlertTarget}
-        hint="Where a break-glass activation raises an alert (e.g. a channel or address)."
-      />
-      <SelectField
-        label="Auth path"
-        required
-        value={authPath}
-        onChange={setAuthPath}
-        options={AUTH_PATH_OPTIONS}
-        hint="IdP-independent authentication used to break glass."
-      />
-      <CheckboxField
-        label="Recording-strict (abort if session cannot be recorded)"
-        checked={recordingStrict}
-        onChange={setRecordingStrict}
-      />
-      <CheckboxField
-        label="Review required after activation"
-        checked={reviewRequired}
-        onChange={setReviewRequired}
-      />
+      <TextField label="Name" required value={name} onChange={setName} />
+      <p className="muted">{FIXED_BEHAVIOUR}</p>
     </FormDialog>
   );
 }

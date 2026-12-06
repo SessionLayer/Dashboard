@@ -8,10 +8,6 @@
  * to be told "no" has already leaked it over the wire.
  */
 
-import type { RecordingKeySealAlgorithm } from '../../api/types';
-
-export type SealAlgorithm = RecordingKeySealAlgorithm;
-
 /** The API caps the submitted key at 8 KiB; reject locally at the same bound. */
 export const MAX_KEY_BYTES = 8192;
 
@@ -100,35 +96,44 @@ export function inspectSubmittedKey(raw: string): KeyCheck {
   return { ok: true, der };
 }
 
-export async function verifySealAlgorithm(
+/**
+ * The 26 bytes that open the canonical encoding of a P-256 public key: a
+ * SubjectPublicKeyInfo with the named curve, then the uncompressed point
+ * (`contracts/recording/slrec-v2.md` Section 4.2).
+ */
+const CANONICAL_SPKI_PREFIX = Uint8Array.from([
+  0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+  0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+  0x04,
+]);
+const CANONICAL_SPKI_LEN = 91;
+
+/**
+ * The Control Plane accepts only an EC P-256 key (`ecies_p256`) in the
+ * canonical encoding, because the key's fingerprint is then the SLREC2 `kid`
+ * of every recording sealed to it. A compressed point or a non-minimal DER is
+ * refused rather than re-encoded.
+ */
+export async function verifyCustomerKey(
   der: Uint8Array,
-  algorithm: SealAlgorithm,
 ): Promise<string | undefined> {
-  const spki = der.slice().buffer;
   try {
-    if (algorithm === 'ecies_p256') {
-      await crypto.subtle.importKey(
-        'spki',
-        spki,
-        { name: 'ECDH', namedCurve: 'P-256' },
-        false,
-        [],
-      );
-    } else {
-      await crypto.subtle.importKey(
-        'spki',
-        spki,
-        { name: 'RSA-OAEP', hash: 'SHA-256' },
-        false,
-        ['encrypt'],
-      );
-    }
-    return undefined;
+    await crypto.subtle.importKey(
+      'spki',
+      der.slice().buffer,
+      { name: 'ECDH', namedCurve: 'P-256' },
+      false,
+      [],
+    );
   } catch {
-    return algorithm === 'ecies_p256'
-      ? 'That key is not an EC public key on P-256, which ecies_p256 requires.'
-      : 'That key is not an RSA public key, which rsa_oaep_sha256 requires.';
+    return 'That key is not an EC public key on P-256, which ecies_p256 requires.';
   }
+  const canonical =
+    der.length === CANONICAL_SPKI_LEN &&
+    CANONICAL_SPKI_PREFIX.every((b, i) => der[i] === b);
+  return canonical
+    ? undefined
+    : 'That is a P-256 key, but not in the canonical encoding (named curve, uncompressed point) the Control Plane accepts. Re-export it with `openssl pkey -pubin -pubout -outform DER -ec_conv_form uncompressed -ec_param_enc named_curve`.';
 }
 
 export async function fingerprintSha256(der: Uint8Array): Promise<string> {

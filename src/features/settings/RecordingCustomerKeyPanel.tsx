@@ -10,17 +10,12 @@ import {
   DetailList,
   Dialog,
   ProblemAlert,
-  SelectField,
   TextField,
   TextareaField,
   Time,
-  enumOptions,
 } from '../../ui';
 import { useCan } from '../../auth/AuthContext';
-import type {
-  RecordingCustomerKey,
-  RecordingKeySealAlgorithm,
-} from '../../api/types';
+import type { RecordingCustomerKey } from '../../api/types';
 import { useRecordingCustomerKey, useSetRecordingCustomerKey } from './api';
 import { conflictHint, keyRefError } from './helpers';
 import {
@@ -28,20 +23,14 @@ import {
   fingerprintsMatch,
   inspectSubmittedKey,
   normalizeFingerprint,
-  verifySealAlgorithm,
+  verifyCustomerKey,
 } from './publicKey';
 
 interface Derived {
   publicKeyText: string;
-  sealAlgorithm: RecordingKeySealAlgorithm;
   fingerprint: string;
-  algorithmError: string | undefined;
+  keyError: string | undefined;
 }
-
-const SEAL_ALGORITHMS = enumOptions<RecordingKeySealAlgorithm>({
-  ecies_p256: 'ecies_p256 — EC public key on P-256',
-  rsa_oaep_sha256: 'rsa_oaep_sha256 — RSA public key',
-});
 
 export function RecordingCustomerKeyPanel({
   settingsVersion,
@@ -93,7 +82,7 @@ export function RecordingCustomerKeyPanel({
       >
         {key.data?.configured === true && (
           <DetailList>
-            <Detail label="SHA-256 fingerprint">
+            <Detail label="SHA-256 fingerprint (recording key ID)">
               <span className="cluster">
                 <code className="secret-value">
                   {key.data.fingerprintSha256}
@@ -183,9 +172,6 @@ function RecordingCustomerKeyDialog({
   const save = useSetRecordingCustomerKey();
 
   const [publicKeyText, setPublicKeyText] = useState('');
-  const [sealAlgorithm, setSealAlgorithm] = useState<RecordingKeySealAlgorithm>(
-    current?.sealAlgorithm ?? 'ecies_p256',
-  );
   const [keyRef, setKeyRef] = useState(current?.keyRef ?? '');
   // Deliberately NOT pre-filled from the loaded key, however tempting that looks
   // as a convenience. The API demands the outgoing fingerprint so that replacing
@@ -206,40 +192,31 @@ function RecordingCustomerKeyDialog({
     let cancelled = false;
     const { der } = check;
     const run = async () => {
-      const [algorithmError, fingerprint] = await Promise.all([
-        verifySealAlgorithm(der, sealAlgorithm),
+      const [keyError, fingerprint] = await Promise.all([
+        verifyCustomerKey(der),
         fingerprintSha256(der),
       ]);
       if (!cancelled) {
-        setDerived({
-          publicKeyText,
-          sealAlgorithm,
-          algorithmError,
-          fingerprint,
-        });
+        setDerived({ publicKeyText, keyError, fingerprint });
       }
     };
     void run();
     return () => {
       cancelled = true;
     };
-  }, [check, publicKeyText, sealAlgorithm]);
+  }, [check, publicKeyText]);
 
   // Tagged with the input it came from, so a stale result can never stand in for
   // the current paste - until the check has caught up there is simply no result,
   // and submission stays blocked.
-  const fresh =
-    derived?.publicKeyText === publicKeyText &&
-    derived.sealAlgorithm === sealAlgorithm
-      ? derived
-      : undefined;
+  const fresh = derived?.publicKeyText === publicKeyText ? derived : undefined;
 
   const touched = publicKeyText.trim() !== '';
   const privateKeySubmitted = !check.ok && check.privateKeyMaterial;
   const keyError = !touched
     ? undefined
     : check.ok
-      ? fresh?.algorithmError
+      ? fresh?.keyError
       : check.message;
   const refError = keyRefError(keyRef);
   const fingerprintError =
@@ -256,7 +233,7 @@ function RecordingCustomerKeyDialog({
   const valid =
     check.ok &&
     fresh !== undefined &&
-    fresh.algorithmError === undefined &&
+    fresh.keyError === undefined &&
     refError === undefined &&
     rotationReady;
 
@@ -266,7 +243,7 @@ function RecordingCustomerKeyDialog({
     save.mutate(
       {
         publicKey: publicKeyText.replace(/\s+/g, ''),
-        sealAlgorithm,
+        sealAlgorithm: 'ecies_p256',
         version: settingsVersion,
         ...(trimmedRef === '' ? {} : { keyRef: trimmedRef }),
         ...(rotating
@@ -335,7 +312,7 @@ function RecordingCustomerKeyDialog({
         value={publicKeyText}
         onChange={setPublicKeyText}
         error={keyError}
-        hint="Export it with `openssl pkey -pubout -outform DER` and base64 the result. Line breaks are fine."
+        hint="An EC P-256 key in the canonical encoding: export it with `openssl pkey -pubout -outform DER` and base64 the result. Line breaks are fine."
       />
 
       {privateKeySubmitted && (
@@ -353,15 +330,6 @@ function RecordingCustomerKeyDialog({
           with the one you recorded when you generated the pair.
         </p>
       )}
-
-      <SelectField
-        label="Seal algorithm"
-        required
-        value={sealAlgorithm}
-        onChange={setSealAlgorithm}
-        options={SEAL_ALGORITHMS}
-        hint="Must match the key: a mismatch here would fail closed at the first session that tried to record."
-      />
 
       <TextField
         label="Key reference (optional)"

@@ -77,15 +77,13 @@ describe('CasScreen', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('offers only the algorithms a CA can actually be created with', async () => {
-    server.use(
-      http.get(cp('/v1/cas'), () => page([ca({ algorithm: 'ed25519' })])),
-    );
+  it('offers every algorithm the contract admits', async () => {
+    server.use(http.get(cp('/v1/cas'), () => page([ca()])));
     renderWithProviders(<CasScreen />, {
       authenticated: true,
       permissions: [...MANAGE],
     });
-    expect(await screen.findByText('ed25519')).toBeInTheDocument();
+    expect(await screen.findByText('ecdsa-p256')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'New CA…' }));
     const options = Array.from(

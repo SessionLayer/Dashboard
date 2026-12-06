@@ -16,6 +16,9 @@ import { RecordingCustomerKeyPanel } from './RecordingCustomerKeyPanel';
 // key from a private one, so the fixtures have to be the real encodings.
 const P256_SPKI =
   'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9gAjXBubG6rVrDkl3jQdd2dgR8Mb6MrtwRqfNqWns4Ps9JbpOG4yvBZ56RD6f4kZa6MOhv5QjUcyFGdNc/aUCA==';
+// P256_SPKI's point in compressed form: the same key, not the canonical encoding.
+const P256_SPKI_COMPRESSED =
+  'MDkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDIgAC9gAjXBubG6rVrDkl3jQdd2dgR8Mb6MrtwRqfNqWns4M=';
 const P384_SPKI =
   'MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEF7G4ocFrLeOQxNLbUI8Ql1YqlXAXyL4hF2nzSYFoV03hvHN17v8RMNnn32cVQx52HpTswupEvt0v2dlmqqpbIsYd/IxGBDBuh6+UiPuHAP36yuHCYVlNviF0tNzAJhSb';
 const SEC1_PRIVATE =
@@ -153,6 +156,34 @@ describe('RecordingCustomerKeyPanel', () => {
       within(dialog).getByRole('button', { name: 'Provision key' }),
     ).toBeDisabled();
     expect(put.body).toBeUndefined();
+  });
+
+  it('refuses a P-256 key in a non-canonical encoding, before submit', async () => {
+    mount(unprovisioned);
+    const put = capturePut();
+    const dialog = await openDialog(/Provision key/);
+    fireEvent.change(within(dialog).getByLabelText(/^Public key/), {
+      target: { value: P256_SPKI_COMPRESSED },
+    });
+
+    expect(
+      await within(dialog).findByText(/not in the canonical encoding/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', { name: 'Provision key' }),
+    ).toBeDisabled();
+    expect(put.body).toBeUndefined();
+  });
+
+  it('offers no seal algorithm but ecies_p256', async () => {
+    mount(unprovisioned);
+    const dialog = await openDialog(/Provision key/);
+    expect(
+      within(dialog).queryByRole('combobox', { name: /Seal algorithm/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByText(/rsa_oaep_sha256/),
+    ).not.toBeInTheDocument();
   });
 
   it('provisions a valid P-256 key and shows its fingerprint first', async () => {

@@ -108,10 +108,8 @@ function keyReferenceError(
   return undefined;
 }
 
-// DELIBERATELY NOT EXHAUSTIVE - do not "complete" this list against `CaAlgorithm`.
-// The enum is wider than what can be created: it also admits the values a row
-// may already carry from before the CP checked, and only the ECDSA curves can be
-// assembled into a signer. Offering the rest would be offering a 422.
+// Every `CaAlgorithm` member: the contract admits exactly the curves a signer
+// can be assembled for. A backend that supports fewer answers 422.
 const CA_ALGORITHM_OPTIONS: readonly { value: CaAlgorithm; label: string }[] = [
   { value: 'ecdsa-p256', label: 'ecdsa-p256' },
   { value: 'ecdsa-p384', label: 'ecdsa-p384' },
@@ -119,7 +117,7 @@ const CA_ALGORITHM_OPTIONS: readonly { value: CaAlgorithm; label: string }[] = [
 ];
 
 const ALGORITHM_HINT =
-  'Only the ECDSA curves can be assembled into a signer, so only they are offered. An existing CA may carry another value from before that check existed; it is still shown and still verifies the certificates it issued.';
+  'A key-service backend may support fewer curves than local: azure_keyvault signs with P-256 only.';
 
 const ROTATION_TONE: Record<CaRotationState, BadgeTone> = {
   incoming: 'info',

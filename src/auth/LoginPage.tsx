@@ -63,9 +63,9 @@ export function LoginPage() {
         </section>
         <p className="login-footnote">
           Machine consumers authenticate at{' '}
-          <code className="mono">/v1/oauth2/token</code> with private_key_jwt or
-          mTLS. OTP and pinned-key shortcuts are admin-issued — see Pins &amp;
-          OTP.
+          <code className="mono">/v1/oauth2/token</code> with private_key_jwt
+          (or a client secret). OTP and pinned-key shortcuts are admin-issued —
+          see Pins &amp; OTP.
         </p>
       </div>
     </div>

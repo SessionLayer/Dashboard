@@ -1,5 +1,7 @@
 src/api/schema.d.ts
 openapi/openapi.yaml
+# Vendored verbatim from SessionLayer/Contracts; the drift check compares bytes.
+recording/
 package-lock.json
 
 # The Helm chart is a separate artifact with its own conventions, and its

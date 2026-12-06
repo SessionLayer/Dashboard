@@ -13,7 +13,6 @@ import type {
   UpdateJitPolicyRequest,
   BreakglassPolicyResource,
   CreateBreakglassPolicyRequest,
-  UpdateBreakglassPolicyRequest,
   NodePolicyResource,
   CreateNodePolicyRequest,
   UpdateNodePolicyRequest,
@@ -46,6 +45,7 @@ export function useCreateCapabilityDef() {
           params: { header: idem.header() },
         }),
       ),
+    onError: idem.settle,
     onSuccess: () => {
       idem.reset();
       return qc.invalidateQueries({ queryKey: resourceKey('capability-defs') });
@@ -110,6 +110,7 @@ export function useCreateJitPolicy() {
           params: { header: idem.header() },
         }),
       ),
+    onError: idem.settle,
     onSuccess: () => {
       idem.reset();
       return qc.invalidateQueries({ queryKey: resourceKey('jit-policies') });
@@ -171,30 +172,13 @@ export function useCreateBreakglassPolicy() {
           params: { header: idem.header() },
         }),
       ),
+    onError: idem.settle,
     onSuccess: () => {
       idem.reset();
       return qc.invalidateQueries({
         queryKey: resourceKey('breakglass-policies'),
       });
     },
-  });
-}
-
-export function useUpdateBreakglassPolicy() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (args: {
-      id: string;
-      body: UpdateBreakglassPolicyRequest;
-    }) =>
-      unwrap(
-        await api.PUT('/v1/breakglass-policies/{breakglassPolicyId}', {
-          params: { path: { breakglassPolicyId: args.id } },
-          body: args.body,
-        }),
-      ),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: resourceKey('breakglass-policies') }),
   });
 }
 
@@ -237,6 +221,7 @@ export function useCreateNodePolicy() {
           params: { header: idem.header() },
         }),
       ),
+    onError: idem.settle,
     onSuccess: () => {
       idem.reset();
       return qc.invalidateQueries({ queryKey: resourceKey('node-policies') });
@@ -298,6 +283,7 @@ export function useCreateSessionLimitPolicy() {
           params: { header: idem.header() },
         }),
       ),
+    onError: idem.settle,
     onSuccess: () => {
       idem.reset();
       return qc.invalidateQueries({

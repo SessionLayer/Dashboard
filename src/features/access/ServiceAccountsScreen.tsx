@@ -36,7 +36,6 @@ import {
 
 const AUTH_METHOD_OPTIONS = enumOptions<ServiceAccountAuthMethod>({
   private_key_jwt: 'private_key_jwt',
-  mtls: 'mtls',
   client_secret: 'client_secret',
 });
 
@@ -48,9 +47,11 @@ type CredentialType = IssueServiceAccountCredentialRequest['credentialType'];
 
 const CREDENTIAL_TYPE_OPTIONS = enumOptions<CredentialType>({
   private_key_jwt: 'private_key_jwt',
-  mtls: 'mtls',
   client_secret: 'client_secret',
 });
+
+/** The contract's bound on `ttlSeconds`: at most 365 days. */
+const MAX_CREDENTIAL_TTL_SECONDS = 31_536_000;
 
 type Dialog =
   | { kind: 'create' }
@@ -75,9 +76,6 @@ function ServiceAccountForm({
   const [keyReference, setKeyReference] = useState(
     existing?.keyReference ?? '',
   );
-  const [tokenTtl, setTokenTtl] = useState<number | ''>(
-    existing?.tokenTtlSeconds ?? '',
-  );
 
   const pending = create.isPending || update.isPending;
 
@@ -85,7 +83,6 @@ function ServiceAccountForm({
     const trimmedDescription =
       description.trim() === '' ? undefined : description;
     const trimmedKeyRef = keyReference.trim() === '' ? undefined : keyReference;
-    const tokenTtlSeconds = tokenTtl === '' ? undefined : tokenTtl;
     if (existing) {
       update.mutate(
         {
@@ -94,7 +91,6 @@ function ServiceAccountForm({
             description: trimmedDescription,
             authMethod,
             keyReference: trimmedKeyRef,
-            tokenTtlSeconds,
             version: existing.version,
           },
         },
@@ -107,7 +103,6 @@ function ServiceAccountForm({
           description: trimmedDescription,
           authMethod,
           keyReference: trimmedKeyRef,
-          tokenTtlSeconds,
         },
         { onSuccess: onDone },
       );
@@ -138,12 +133,6 @@ function ServiceAccountForm({
         onChange={setKeyReference}
         hint="A public key / JWKS reference only — never a secret."
       />
-      <NumberField
-        label="Token TTL (seconds)"
-        value={tokenTtl}
-        onChange={setTokenTtl}
-        min={1}
-      />
       <MutationError error={existing ? update.error : create.error} />
       <FormActions>
         <Button variant="ghost" onClick={onDone} disabled={pending}>
@@ -161,7 +150,6 @@ function ServiceAccountForm({
   );
 }
 
-/** No list endpoint exists - revoke is by id. */
 function CredentialsPanel({ account }: { account: ServiceAccountResource }) {
   const issue = useIssueServiceAccountCredential();
   const revoke = useRevokeServiceAccountCredential();
@@ -169,7 +157,6 @@ function CredentialsPanel({ account }: { account: ServiceAccountResource }) {
     useState<CredentialType>('private_key_jwt');
   const [publicKeyPem, setPublicKeyPem] = useState('');
   const [jwksUri, setJwksUri] = useState('');
-  const [fingerprint, setFingerprint] = useState('');
   const [ttl, setTtl] = useState<number | ''>('');
   const [revokeId, setRevokeId] = useState('');
   const [pendingRevoke, setPendingRevoke] = useState<string | undefined>(
@@ -190,10 +177,6 @@ function CredentialsPanel({ account }: { account: ServiceAccountResource }) {
         jwksUri:
           credentialType === 'private_key_jwt' && jwksUri.trim() !== ''
             ? jwksUri
-            : undefined,
-        certificateFingerprint:
-          credentialType === 'mtls' && fingerprint.trim() !== ''
-            ? fingerprint
             : undefined,
         ttlSeconds: ttl === '' ? undefined : ttl,
       },
@@ -228,19 +211,13 @@ function CredentialsPanel({ account }: { account: ServiceAccountResource }) {
           />
         </>
       )}
-      {credentialType === 'mtls' && (
-        <TextField
-          label="Certificate fingerprint"
-          value={fingerprint}
-          onChange={setFingerprint}
-          hint="The client certificate SHA-256 fingerprint."
-        />
-      )}
       <NumberField
         label="Credential TTL (seconds)"
         value={ttl}
         onChange={setTtl}
         min={1}
+        max={MAX_CREDENTIAL_TTL_SECONDS}
+        hint="Empty for the default: 90 days for a client_secret, 365 days for a private_key_jwt key. At most 365 days."
       />
       <FormActions>
         <Button variant="info" onClick={submitIssue} disabled={issue.isPending}>
@@ -366,11 +343,6 @@ function ServiceAccountDetail({
             ? row.keyReference
             : '—'}
         </Detail>
-        <Detail label="Token TTL">
-          {row.tokenTtlSeconds !== undefined
-            ? `${String(row.tokenTtlSeconds)}s`
-            : '—'}
-        </Detail>
         <Detail label="Origin">
           <OriginBadge origin={row.origin} />
         </Detail>
@@ -419,11 +391,6 @@ export function ServiceAccountsScreen() {
         r.description !== undefined && r.description !== ''
           ? r.description
           : '—',
-    },
-    {
-      header: 'Token TTL (s)',
-      cell: (r) => r.tokenTtlSeconds ?? '—',
-      align: 'right',
     },
     { header: 'Origin', cell: (r) => <OriginBadge origin={r.origin} /> },
   ];

@@ -102,6 +102,30 @@ describe('RecordingsScreen', () => {
     });
   });
 
+  it('shows the fields a downloaded object is checked against', async () => {
+    const anchored: RecordingResource = {
+      ...REC,
+      containerFormat: 'slrec2',
+      kid: 'a'.repeat(64),
+      contentDigest: `sha256:${'b'.repeat(64)}`,
+      hashChainHead: `sha256:${'c'.repeat(64)}`,
+      objectVersionId: 'v-3f2a',
+    };
+    server.use(http.get(cp('/v1/recordings'), () => page([anchored])));
+    renderWithProviders(<RecordingsScreen />, {
+      authenticated: true,
+      permissions: ['recording:replay'],
+    });
+    await screen.findByText('alice');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(await screen.findByText('slrec2')).toBeInTheDocument();
+    expect(screen.getByText('a'.repeat(64))).toBeInTheDocument();
+    expect(screen.getByText(`sha256:${'b'.repeat(64)}`)).toBeInTheDocument();
+    expect(screen.getByText(`sha256:${'c'.repeat(64)}`)).toBeInTheDocument();
+    expect(screen.getByText('v-3f2a')).toBeInTheDocument();
+  });
+
   it('confirms and issues a governance delete', async () => {
     let deleted = false;
     server.use(

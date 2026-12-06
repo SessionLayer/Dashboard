@@ -11,7 +11,7 @@ export const CAPABILITY_OPTIONS = enumOptions<Capability>({
   scp: 'scp',
   port_forward_local: 'port_forward_local',
   port_forward_remote: 'port_forward_remote',
-  agent_forward: 'agent_forward',
+  agent_forward: 'agent_forward (reserved: always refused)',
   x11: 'x11',
 });
 
