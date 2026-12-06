@@ -31,6 +31,11 @@ jobs:
       - name: Contract drift check (contracts.lock)
         run: npm run vendor-contracts:check
 
+      # Every image a test, compose file, Dockerfile or workflow pulls is pinned by
+      # digest, so a moved, re-pushed or deleted tag cannot change what CI runs.
+      - name: Image references are pinned by digest
+        run: ./scripts/check-image-pins.sh
+
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
