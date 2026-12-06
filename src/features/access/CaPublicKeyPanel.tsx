@@ -35,9 +35,11 @@ export function CaPublicKeyPanel() {
         <div>
           <h2 className="page-title">CA public keys</h2>
           <p className="page-description muted">
-            The active signing key of each SSH CA, as an OpenSSH authorized-key
-            line. Install the session CA into every node&apos;s
-            <code> TrustedUserCAKeys</code>, then check the fingerprint against{' '}
+            Every key each SSH CA kind trusts, as OpenSSH authorized-key lines:
+            the incoming key of a rotation in progress, the active key, and an
+            outgoing key not yet drained. Install all of the session CA&apos;s
+            lines into every node&apos;s <code>TrustedUserCAKeys</code> before
+            you promote, then check each fingerprint against{' '}
             <code>ssh-keygen -l</code> on the node.
           </p>
         </div>
@@ -91,6 +93,26 @@ function CaPublicKeyRow({ caKind }: { caKind: CaKind }) {
               >
                 <code>{data.opensshPublicKey}</code>
               </pre>
+            </Detail>
+            <Detail label="Trusted keys">
+              <span className="cluster">
+                <CopyButton
+                  value={data.trusted
+                    .map((key) => key.opensshPublicKey)
+                    .join('\n')}
+                  label="Copy every trusted line"
+                />
+              </span>
+              <ul aria-label={`${caKind} CA trusted keys`}>
+                {data.trusted.map((key) => (
+                  <li key={key.fingerprint} className="cluster">
+                    <Badge tone={ROTATION_TONE[key.rotationState]}>
+                      {key.rotationState}
+                    </Badge>
+                    <code className="secret-value">{key.fingerprint}</code>
+                  </li>
+                ))}
+              </ul>
             </Detail>
           </DetailList>
         )}

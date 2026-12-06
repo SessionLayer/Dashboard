@@ -291,6 +291,43 @@ export function useRotateCa() {
   });
 }
 
+export function usePromoteCa() {
+  const qc = useQueryClient();
+  const idem = useIdempotencyKey();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        await api.POST('/v1/cas/{caId}/promote', {
+          params: { path: { caId: id }, header: idem.header() },
+        }),
+      ),
+    onError: idem.settle,
+    onSuccess: () => {
+      idem.reset();
+      return qc.invalidateQueries({ queryKey: resourceKey('cas') });
+    },
+  });
+}
+
+export function useDrainCa() {
+  const qc = useQueryClient();
+  const idem = useIdempotencyKey();
+  return useMutation({
+    mutationFn: async ({ id, force }: { id: string; force: boolean }) =>
+      unwrap(
+        await api.POST('/v1/cas/{caId}/drain', {
+          params: { path: { caId: id }, header: idem.header() },
+          body: { force },
+        }),
+      ),
+    onError: idem.settle,
+    onSuccess: () => {
+      idem.reset();
+      return qc.invalidateQueries({ queryKey: resourceKey('cas') });
+    },
+  });
+}
+
 export function useServiceAccounts() {
   return useCursorList<ServiceAccountResource>(
     resourceKey('service-accounts'),
