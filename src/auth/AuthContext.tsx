@@ -92,8 +92,13 @@ export function AuthProvider({
         throw new Error('State mismatch; possible CSRF — sign-in rejected.');
       }
       const tokens = await exchangeCode(config, code, transient.verifier);
+      // OIDC Core 3.1.3.7 (11): a nonce was sent, so the ID token MUST carry
+      // it. A token without one cannot be tied to this sign-in.
       const nonce = decodeClaims(tokens.bearer).nonce;
-      if (nonce !== undefined && nonce !== transient.nonce) {
+      if (nonce === undefined) {
+        throw new Error('ID token has no nonce; sign-in rejected.');
+      }
+      if (nonce !== transient.nonce) {
         throw new Error('Nonce mismatch; sign-in rejected (possible replay).');
       }
       setBearer(tokens.bearer);

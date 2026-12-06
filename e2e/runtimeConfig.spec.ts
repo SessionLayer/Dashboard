@@ -64,7 +64,11 @@ test('the endpoints the container serves win over the ones the build baked', asy
   await page.route('**/oauth2/token', (route) => {
     token = route.request().url();
     return route.fulfill({
-      json: { id_token: testJwt(), token_type: 'Bearer', expires_in: 3600 },
+      json: {
+        id_token: testJwt(new URL(authorize).searchParams.get('nonce') ?? ''),
+        token_type: 'Bearer',
+        expires_in: 3600,
+      },
       headers: CORS,
     });
   });

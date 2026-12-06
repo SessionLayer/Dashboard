@@ -96,6 +96,41 @@ describe('AuthContext RBAC-aware affordances', () => {
     expect(result.current.status).toBe('unauthenticated');
   });
 
+  it('rejects a callback whose ID token has no nonce claim', async () => {
+    server.use(
+      http.post(testOidcConfig.tokenEndpoint, () =>
+        HttpResponse.json({ id_token: makeTestJwt({ sub: 'a' }) }),
+      ),
+    );
+    const { result } = renderHook(() => useAuth(), {
+      wrapper: wrapper(testOidcConfig),
+    });
+    primeTransient('N1');
+    await expect(
+      result.current.completeCallback('?code=c&state=s'),
+    ).rejects.toThrow(/no nonce/i);
+    expect(result.current.status).toBe('unauthenticated');
+  });
+
+  it('rejects a callback whose token response has only an access token', async () => {
+    server.use(
+      http.post(testOidcConfig.tokenEndpoint, () =>
+        HttpResponse.json({
+          access_token: makeTestJwt({ sub: 'a', nonce: 'N1' }),
+          token_type: 'Bearer',
+        }),
+      ),
+    );
+    const { result } = renderHook(() => useAuth(), {
+      wrapper: wrapper(testOidcConfig),
+    });
+    primeTransient('N1');
+    await expect(
+      result.current.completeCallback('?code=c&state=s'),
+    ).rejects.toThrow(/no id_token/i);
+    expect(result.current.status).toBe('unauthenticated');
+  });
+
   it('rejects a callback whose state does not match (CSRF guard)', async () => {
     const { result } = renderHook(() => useAuth(), {
       wrapper: wrapper(testOidcConfig),

@@ -63,9 +63,11 @@ async function readViolations(page: Page): Promise<string[]> {
 }
 
 async function signIn(page: Page): Promise<void> {
+  let nonce = '';
   await page.route('**/authorize?*', (route) => {
-    const state =
-      new URL(route.request().url()).searchParams.get('state') ?? '';
+    const params = new URL(route.request().url()).searchParams;
+    const state = params.get('state') ?? '';
+    nonce = params.get('nonce') ?? '';
     return route.fulfill({
       status: 302,
       headers: {
@@ -75,7 +77,11 @@ async function signIn(page: Page): Promise<void> {
   });
   await page.route('**/oauth2/token', (route) =>
     route.fulfill({
-      json: { id_token: testJwt(), token_type: 'Bearer', expires_in: 3600 },
+      json: {
+        id_token: testJwt(nonce),
+        token_type: 'Bearer',
+        expires_in: 3600,
+      },
       headers: CORS,
     }),
   );

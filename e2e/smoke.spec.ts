@@ -12,12 +12,13 @@ function b64url(value: object): string {
     .replace(/=+$/, '');
 }
 
-function testJwt(): string {
+function testJwt(nonce: string | undefined): string {
   const payload = {
     sub: 'e2e-admin@corp',
     name: 'E2E Admin',
     permissions: ['rbac:read', 'rbac:write', 'audit:read', 'recording:replay'],
     exp: Math.floor(Date.now() / 1000) + 3600,
+    ...(nonce === undefined ? {} : { nonce }),
   };
   return `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url(payload)}.`;
 }
@@ -65,9 +66,11 @@ test('OIDC authorization-code + PKCE flow yields an in-memory bearer', async ({
 }) => {
   await stubControlPlane(page);
 
+  let nonce = '';
   await page.route('**/authorize?*', (route) => {
-    const state =
-      new URL(route.request().url()).searchParams.get('state') ?? '';
+    const params = new URL(route.request().url()).searchParams;
+    const state = params.get('state') ?? '';
+    nonce = params.get('nonce') ?? '';
     return route.fulfill({
       status: 302,
       headers: {
@@ -75,13 +78,14 @@ test('OIDC authorization-code + PKCE flow yields an in-memory bearer', async ({
       },
     });
   });
-  const jwt = testJwt();
-  await page.route('**/oauth2/token', (route) =>
-    route.fulfill({
+  let jwt = '';
+  await page.route('**/oauth2/token', (route) => {
+    jwt = testJwt(nonce);
+    return route.fulfill({
       json: { id_token: jwt, token_type: 'Bearer', expires_in: 3600 },
       headers: CORS,
-    }),
-  );
+    });
+  });
 
   await page.goto('/');
   await page.getByRole('button', { name: 'Continue with SSO (OIDC)' }).click();
@@ -97,4 +101,38 @@ test('OIDC authorization-code + PKCE flow yields an in-memory bearer', async ({
   expect(storage.ls).not.toContain(jwt);
   expect(storage.ss).not.toContain(jwt);
   expect(storage.ls).not.toContain('id_token');
+});
+
+test('an ID token without the sign-in nonce is refused', async ({ page }) => {
+  await stubControlPlane(page);
+
+  await page.route('**/authorize?*', (route) => {
+    const state =
+      new URL(route.request().url()).searchParams.get('state') ?? '';
+    return route.fulfill({
+      status: 302,
+      headers: {
+        location: `${APP_ORIGIN}/auth/callback?code=fake-auth-code&state=${state}`,
+      },
+    });
+  });
+  await page.route('**/oauth2/token', (route) =>
+    route.fulfill({
+      json: {
+        id_token: testJwt(undefined),
+        token_type: 'Bearer',
+        expires_in: 3600,
+      },
+      headers: CORS,
+    }),
+  );
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continue with SSO (OIDC)' }).click();
+
+  await expect(
+    page.getByRole('heading', { name: 'Sign-in failed' }),
+  ).toBeVisible();
+  await expect(page.getByText(/no nonce/i)).toBeVisible();
+  await expect(page.getByText('E2E Admin')).toHaveCount(0);
 });
