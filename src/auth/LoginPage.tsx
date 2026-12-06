@@ -47,8 +47,12 @@ export function LoginPage() {
             </Button>
           ) : (
             <p className="error" role="alert">
-              OIDC is not configured. Set <code>VITE_OIDC_ISSUER</code> (and
-              client id / endpoints) at build time.
+              OIDC is not configured. Set <code>SL_OIDC_ISSUER</code> (or{' '}
+              <code>SL_OIDC_AUTHORIZE_ENDPOINT</code> and{' '}
+              <code>SL_OIDC_TOKEN_ENDPOINT</code>) in the Dashboard
+              container&apos;s environment and restart it;{' '}
+              <code>SL_OIDC_CLIENT_ID</code> names the client if it is not{' '}
+              <code>sessionlayer-dashboard</code>.
             </p>
           )}
           {error !== undefined && (
