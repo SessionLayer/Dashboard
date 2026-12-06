@@ -15,6 +15,10 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # TypeScript 7 (the native compiler) is deferred until after 1.0.
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: '/'
