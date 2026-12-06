@@ -47,6 +47,7 @@ export function useCreateRule() {
           params: { header: idem.header() },
         }),
       ),
+    onError: idem.settle,
     onSuccess: () => {
       idem.reset();
       return qc.invalidateQueries({ queryKey: resourceKey('rules') });
@@ -103,6 +104,7 @@ export function useCreateRole() {
           params: { header: idem.header() },
         }),
       ),
+    onError: idem.settle,
     onSuccess: () => {
       idem.reset();
       return qc.invalidateQueries({ queryKey: resourceKey('roles') });
@@ -162,6 +164,7 @@ export function useCreateRoleBinding() {
           params: { header: idem.header() },
         }),
       ),
+    onError: idem.settle,
     onSuccess: () => {
       idem.reset();
       return qc.invalidateQueries({ queryKey: resourceKey('role-bindings') });
@@ -222,6 +225,7 @@ export function useCreateCa() {
           params: { header: idem.header() },
         }),
       ),
+    onError: idem.settle,
     onSuccess: () => {
       idem.reset();
       return qc.invalidateQueries({ queryKey: resourceKey('cas') });
@@ -279,6 +283,7 @@ export function useRotateCa() {
           body,
         }),
       ),
+    onError: idem.settle,
     onSuccess: () => {
       idem.reset();
       return qc.invalidateQueries({ queryKey: resourceKey('cas') });
@@ -310,6 +315,7 @@ export function useCreateServiceAccount() {
           params: { header: idem.header() },
         }),
       ),
+    onError: idem.settle,
     onSuccess: () => {
       idem.reset();
       return qc.invalidateQueries({

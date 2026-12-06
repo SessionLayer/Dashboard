@@ -110,7 +110,6 @@ const demoServiceAccount: ServiceAccountResource = {
   description: 'CI/CD pipeline consumer.',
   authMethod: 'private_key_jwt',
   keyReference: 'https://ci.example/.well-known/jwks.json',
-  tokenTtlSeconds: 900,
   origin: 'api',
   version: 1,
 };

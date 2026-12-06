@@ -16,7 +16,6 @@ const sa = (
   description: 'CI consumer',
   authMethod: 'private_key_jwt',
   keyReference: 'https://ci/jwks.json',
-  tokenTtlSeconds: 900,
   origin: 'api',
   version: 4,
   ...over,

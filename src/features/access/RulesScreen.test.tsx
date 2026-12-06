@@ -108,6 +108,49 @@ describe('RulesScreen', () => {
     });
   });
 
+  it('sends a corrected create under a new Idempotency-Key after a 422', async () => {
+    const keys: (string | null)[] = [];
+    server.use(
+      http.get(cp('/v1/rules'), () => page([rule()])),
+      http.post(cp('/v1/rules'), ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key'));
+        return keys.length === 1
+          ? HttpResponse.json(
+              {
+                type: 'https://sessionlayer.github.io/problems/validation-error',
+                title: 'Invalid configuration',
+                status: 422,
+                detail: 'principals: must not be empty',
+              },
+              {
+                status: 422,
+                headers: { 'Content-Type': 'application/problem+json' },
+              },
+            )
+          : HttpResponse.json(rule({ name: 'new-rule' }), { status: 201 });
+      }),
+    );
+    renderWithProviders(<RulesScreen />, {
+      authenticated: true,
+      permissions: [...WRITE],
+    });
+    await screen.findByText('prod-shell');
+    fireEvent.click(screen.getByRole('button', { name: 'New rule…' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
+      target: { value: 'new-rule' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create rule' }));
+    expect(
+      await screen.findByText('principals: must not be empty'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create rule' }));
+    await waitFor(() => {
+      expect(keys).toHaveLength(2);
+    });
+    expect(keys[0]).not.toBeNull();
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
   it('grants all eight capabilities through the create payload', async () => {
     const allCapabilities = [
       'shell',
@@ -134,7 +177,14 @@ describe('RulesScreen', () => {
     await screen.findByText('prod-shell');
     fireEvent.click(screen.getByRole('button', { name: 'New rule…' }));
     for (const capability of allCapabilities) {
-      fireEvent.click(screen.getByRole('checkbox', { name: capability }));
+      fireEvent.click(
+        screen.getByRole('checkbox', {
+          name:
+            capability === 'agent_forward'
+              ? 'agent_forward (reserved: always refused)'
+              : capability,
+        }),
+      );
     }
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
       target: { value: 'fwd-rule' },

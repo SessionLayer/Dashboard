@@ -44,6 +44,14 @@ function problemMessage(error: unknown): {
   status: number | undefined;
 } {
   if (error instanceof ProblemError) {
+    if (error.isIdempotencyKeyConflict) {
+      return {
+        title: 'Already submitted as a different request',
+        detail:
+          'The first submission stands and nothing was repeated. Submit again to send this as a new request.',
+        status: error.status,
+      };
+    }
     return {
       title: error.problem?.title ?? error.message,
       detail: error.problem?.detail,

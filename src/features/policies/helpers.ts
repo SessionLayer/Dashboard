@@ -1,21 +1,12 @@
 import { enumOptions, parseJsonObject } from '../../ui';
 import { ProblemError } from '../../api/problem';
-import type {
-  ConnectorKind,
-  BreakglassAuthPath,
-  JitApprovalLevel,
-} from '../../api/types';
+import type { ConnectorKind, JitApprovalLevel } from '../../api/types';
 
 type ApprovalKind = NonNullable<JitApprovalLevel['kind']>;
 
 export const CONNECTOR_OPTIONS = enumOptions<ConnectorKind>({
   agentless: 'agentless',
   agent: 'agent',
-});
-
-export const AUTH_PATH_OPTIONS = enumOptions<BreakglassAuthPath>({
-  fido2: 'FIDO2 security key',
-  offline_code: 'Offline code',
 });
 
 export const APPROVAL_KIND_OPTIONS = enumOptions<ApprovalKind>({

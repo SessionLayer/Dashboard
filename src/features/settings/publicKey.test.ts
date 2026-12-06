@@ -4,7 +4,7 @@ import {
   fingerprintSha256,
   fingerprintsMatch,
   inspectSubmittedKey,
-  verifySealAlgorithm,
+  verifyCustomerKey,
 } from './publicKey';
 
 function b64(bytes: Uint8Array): string {
@@ -140,35 +140,38 @@ describe('inspectSubmittedKey', () => {
   });
 });
 
-describe('verifySealAlgorithm', () => {
-  it('accepts a P-256 key for ecies_p256', async () => {
-    await expect(
-      verifySealAlgorithm(p256Spki, 'ecies_p256'),
-    ).resolves.toBeUndefined();
+/** The same P-256 key as a compressed-point SubjectPublicKeyInfo (59 bytes). */
+function compressedSpki(canonical: Uint8Array): Uint8Array {
+  const point = canonical.subarray(26);
+  const prefix = Uint8Array.from(
+    atob('MDkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDIgA='),
+    (c) => c.codePointAt(0) ?? 0,
+  );
+  const out = new Uint8Array(prefix.length + 33);
+  out.set(prefix);
+  out[prefix.length] = 0x02 | ((point[64] ?? 0) & 1);
+  out.set(point.subarray(1, 33), prefix.length + 1);
+  return out;
+}
+
+describe('verifyCustomerKey', () => {
+  it('accepts a P-256 key in the canonical encoding', async () => {
+    expect(p256Spki).toHaveLength(91);
+    await expect(verifyCustomerKey(p256Spki)).resolves.toBeUndefined();
   });
 
-  it('rejects a P-384 key submitted as ecies_p256', async () => {
-    await expect(verifySealAlgorithm(p384Spki, 'ecies_p256')).resolves.toMatch(
-      /P-256/,
+  it('rejects the same P-256 key with a compressed point', async () => {
+    await expect(verifyCustomerKey(compressedSpki(p256Spki))).resolves.toMatch(
+      /canonical encoding/,
     );
   });
 
-  it('rejects an RSA key submitted as ecies_p256', async () => {
-    await expect(verifySealAlgorithm(rsaSpki, 'ecies_p256')).resolves.toMatch(
-      /EC public key/,
-    );
+  it('rejects a P-384 key', async () => {
+    await expect(verifyCustomerKey(p384Spki)).resolves.toMatch(/P-256/);
   });
 
-  it('accepts an RSA key for rsa_oaep_sha256', async () => {
-    await expect(
-      verifySealAlgorithm(rsaSpki, 'rsa_oaep_sha256'),
-    ).resolves.toBeUndefined();
-  });
-
-  it('rejects a P-256 key submitted as rsa_oaep_sha256', async () => {
-    await expect(
-      verifySealAlgorithm(p256Spki, 'rsa_oaep_sha256'),
-    ).resolves.toMatch(/RSA public key/);
+  it('rejects an RSA key: the recording key is EC P-256 only', async () => {
+    await expect(verifyCustomerKey(rsaSpki)).resolves.toMatch(/EC public key/);
   });
 });
 

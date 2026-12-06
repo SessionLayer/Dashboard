@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 #
-# Vendor the OpenAPI contract from SessionLayer/Contracts, pinned by
-# contracts.lock (tag + resolved commit SHA). A sibling-checkout-path sync
+# Vendor the OpenAPI contract and the recording-container contract
+# (contracts/recording/: the SLREC2 specification and, once published, its
+# shared test vectors) from SessionLayer/Contracts, pinned by contracts.lock
+# (tag + resolved commit SHA). A sibling-checkout-path sync
 # would be a silent no-op in CI (CI checks out one repo at a time, so a
 # sibling path never exists there), so this script does a REAL git clone of
 # the pinned tag instead, and verifies the resolved commit SHA matches
@@ -17,6 +19,7 @@ cd "$(dirname "$0")/.."
 
 LOCK="contracts.lock"
 DST="openapi/openapi.yaml"
+REC_DST="recording"
 mode="${1:-sync}"
 
 repo=$(sed -n 's/^repo=//p' "$LOCK")
@@ -35,21 +38,33 @@ if [ "$got_sha" != "$want_sha" ]; then
 fi
 
 SRC="$tmp/src/contracts/openapi/openapi.yaml"
+REC_SRC="$tmp/src/contracts/recording"
 
 case "$mode" in
   --check)
+    drift=0
     if diff -u "$DST" "$SRC" >/dev/null 2>&1; then
       echo "in sync: $DST matches ${repo}@${tag}"
     else
       echo "DRIFT: $DST differs from ${repo}@${tag}:contracts/openapi/openapi.yaml" >&2
       diff -u "$DST" "$SRC" >&2 || true
-      exit 1
+      drift=1
     fi
+    if diff -r "$REC_DST" "$REC_SRC" >/dev/null 2>&1; then
+      echo "in sync: $REC_DST/ matches ${repo}@${tag}"
+    else
+      echo "DRIFT: $REC_DST/ differs from ${repo}@${tag}:contracts/recording/" >&2
+      diff -r "$REC_DST" "$REC_SRC" >&2 || true
+      drift=1
+    fi
+    exit "$drift"
     ;;
   sync)
     cp "$SRC" "$DST"
-    echo "Synced $DST from ${repo}@${tag} (${got_sha:0:12})."
-    echo "Next: 'npm run generate:api' then commit openapi/ and src/api/schema.d.ts."
+    rm -rf "$REC_DST"
+    cp -R "$REC_SRC" "$REC_DST"
+    echo "Synced $DST and $REC_DST/ from ${repo}@${tag} (${got_sha:0:12})."
+    echo "Next: 'npm run generate:api' then commit openapi/, $REC_DST/ and src/api/schema.d.ts."
     ;;
   *)
     echo "usage: $0 [--check]" >&2

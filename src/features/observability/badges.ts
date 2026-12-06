@@ -1,6 +1,7 @@
 import type { BadgeTone } from '../../ui';
+import type { RecordingStatus } from '../../api/types';
 
-export function statusTone(status: string | undefined): BadgeTone {
+export function statusTone(status: RecordingStatus | undefined): BadgeTone {
   switch (status) {
     case 'finalized':
       return 'pass';
@@ -10,7 +11,7 @@ export function statusTone(status: string | undefined): BadgeTone {
       return 'warn';
     case 'failed':
       return 'fail';
-    default:
+    case undefined:
       return 'neutral';
   }
 }

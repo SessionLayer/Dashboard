@@ -16,6 +16,14 @@ import { formatBytes } from './format';
 import { statusTone, wormTone } from './badges';
 import { useDeleteRecording, useSetLegalHold } from './recordingHooks';
 
+function MonoOrDash({ value }: { value: string | undefined }) {
+  return value !== undefined && value !== '' ? (
+    <code className="mono">{value}</code>
+  ) : (
+    <>—</>
+  );
+}
+
 export function RecordingDetails({
   recording,
   onClose,
@@ -105,7 +113,10 @@ export function RecordingDetails({
         <Detail label="Node">
           <code>{recording.nodeId ?? '—'}</code>
         </Detail>
-        <Detail label="Format">{recording.format ?? '—'}</Detail>
+        <Detail label="Payload format">{recording.format ?? '—'}</Detail>
+        <Detail label="Container format">
+          {recording.containerFormat ?? '—'}
+        </Detail>
         <Detail label="Status">
           <Badge tone={statusTone(recording.status)}>
             {recording.status ?? 'unknown'}
@@ -141,12 +152,17 @@ export function RecordingDetails({
         <Detail label="Encryption key">
           {recording.encryptionKeyRef ?? '—'}
         </Detail>
+        <Detail label="Key ID (kid)">
+          <MonoOrDash value={recording.kid} />
+        </Detail>
+        <Detail label="Content digest">
+          <MonoOrDash value={recording.contentDigest} />
+        </Detail>
         <Detail label="Hash-chain head">
-          {recording.hashChainHead !== undefined ? (
-            <code className="mono">{recording.hashChainHead}</code>
-          ) : (
-            '—'
-          )}
+          <MonoOrDash value={recording.hashChainHead} />
+        </Detail>
+        <Detail label="Object version">
+          <MonoOrDash value={recording.objectVersionId} />
         </Detail>
       </DetailList>
 
