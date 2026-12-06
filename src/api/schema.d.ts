@@ -168,6 +168,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The device sign-in page, where a person enters the code their SSH client shows.
+         * @description The verification URI of the SSH device flow (RFC 8628 §3.3), as the
+         *     Gateway prints it. An HTML form for the user code. A `user_code`
+         *     parameter only fills the form in (the `verification_uri_complete`
+         *     form): nothing happens until the person submits it.
+         */
+        get: operations["getDeviceVerificationPage"];
+        put?: never;
+        /**
+         * Submit a user code and start the sign-in at the identity provider.
+         * @description Posted by the page's own form. A code that names a pending device flow
+         *     starts an OIDC sign-in and answers `303` to the identity provider, and
+         *     sets a ten-minute, `HttpOnly`, `SameSite=Lax` cookie (`__Host-` prefixed
+         *     and `Secure` over `https`) that binds the sign-in to this browser: the
+         *     callback and the confirmation are honoured only in the browser that
+         *     holds it. `400` when the code is malformed, unknown or expired; `403`
+         *     when the form was posted from another site (`Sec-Fetch-Site` or
+         *     `Origin`); `429` when this client address has entered too many codes,
+         *     a limit far below the Gateway's polling limit because every try is a
+         *     guess at a code.
+         */
+        post: operations["submitDeviceUserCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/verify/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or deny the SSH login a device sign-in is for.
+         * @description Posted by the confirmation page the callback shows after a device
+         *     sign-in, which names the SSH client's address and, when the Gateway
+         *     sent them, the requested login and node. Nothing is approved until the
+         *     person chooses. The confirmation is single-use and honoured only with
+         *     its token and in the browser that holds the binding cookie, which the
+         *     answer clears. `200` once approved or denied; `400` when no decision
+         *     was sent or the login was already decided or expired; `403` when the
+         *     form was posted from another site, the confirmation is not valid in
+         *     this browser, or the approval was refused.
+         */
+        post: operations["confirmDeviceSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The OIDC redirect URI, where the identity provider returns the browser.
+         * @description The `redirect_uri` an operator registers at the identity provider. The
+         *     Control Plane redeems `code`, validates the ID token, and matches
+         *     `state` to a sign-in it started and has not completed, in the browser
+         *     that started it. A device sign-in then shows the confirmation page
+         *     (see `POST /v1/auth/verify/confirm`); any other sign-in shows the
+         *     signed-in identity. `400` when the identity provider returned `error`,
+         *     `code` or `state` is missing, `state` is unknown, expired or replayed,
+         *     the browser is not the one that started the sign-in, or the ID token
+         *     does not identify the person.
+         */
+        get: operations["completeOidcSignIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/backchannel-logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * OIDC Back-Channel Logout receiver.
+         * @description The identity provider posts a `logout_token` (OpenID Connect
+         *     Back-Channel Logout 1.0 §2.5); the Control Plane validates it as a
+         *     logout token (§2.6) and revokes every pin of the identity it names.
+         *     The identity is named by the same rule as a sign-in: never by `sub`,
+         *     and by an email only when the identity provider vouches for it. Most
+         *     identity providers put only `sub` and `sid` in a logout token, so under
+         *     the default email identity claim a logout usually names no one, and is
+         *     refused with `400` so the identity provider records a failed logout
+         *     rather than a `200` that revoked nothing. EXPERIMENTAL in 1.0.
+         */
+        post: operations["receiveBackchannelLogout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/otp": {
         parameters: {
             query?: never;
@@ -206,6 +326,8 @@ export interface paths {
          *     still holds one"; requiring the identity up front assumed the caller already
          *     knew the answer. A pin authenticates on its own and outlives the session it
          *     was created for, so one nobody has accounted for is standing access.
+         *     The list includes the pins the Control Plane creates automatically
+         *     after OTP and device-flow logins (`origin: auto`).
          *     Platform-RBAC gated (`user:manage`).
          */
         get: operations["listPins"];
@@ -279,9 +401,9 @@ export interface paths {
         /**
          * Issue a machine-consumer credential (admin).
          * @description Issues a rotatable, revocable credential for a service account: a
-         *     `private_key_jwt` public key or JWKS reference (preferred), or a
-         *     generated `client_secret` returned once (discouraged). Stored hashed or
-         *     by reference.
+         *     `private_key_jwt` public key (preferred), or a generated
+         *     `client_secret` returned once (discouraged). A public key is stored as
+         *     given, a secret only as its hash.
          *
          *     Every credential expires unless the request explicitly says otherwise.
          *     A `client_secret` lives 90 days by default and at most 365 days, and can
@@ -706,7 +828,12 @@ export interface paths {
         put?: never;
         /**
          * Register a break-glass FIDO2 key (admin).
-         * @description Registers a break-glass FIDO2 `sk-ecdsa` PUBLIC key.
+         * @description Registers a break-glass FIDO2 security-key PUBLIC key:
+         *     `sk-ecdsa-sha2-nistp256@openssh.com` or `sk-ssh-ed25519@openssh.com`.
+         *     Generate it with `ssh-keygen -O verify-required` and without
+         *     `-O no-touch-required`: the Gateway accepts a break-glass signature only
+         *     when the authenticator asserted both user presence and user
+         *     verification, so a key that cannot assert both never authenticates.
          *     Attestation is not required - an admin vouches for the key; only PUBLIC
          *     material and the SHA-256 fingerprint are stored. Platform-RBAC gated
          *     (`breakglass:manage`) + audited.
@@ -1080,13 +1207,19 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Rotate a CA (admin).
-         * @description Triggers key rotation for the CA kind of this configuration: a new
-         *     key is provisioned and becomes `incoming`, the current `active` row moves to
-         *     `outgoing` (both trusted during the overlap window), and the new key is
-         *     promoted to `active`. The outgoing key still verifies existing certs until it
-         *     expires. NEVER returns private material. Platform-RBAC gated (`ca:rotate`) +
-         *     audited.
+         * Begin rotating a CA (admin).
+         * @description Begins key rotation for the CA kind of this configuration: a new key is
+         *     provisioned (or adopted) and stored as `incoming`, and the rotation stops
+         *     there. Nothing signs with an `incoming` key. It is already in the kind's
+         *     trusted set, so `GET /v1/cas/{caKind}/public-key` lists it among
+         *     `trusted`. Distribute that line to every node's `TrustedUserCAKeys` (session
+         *     CA) or every client's `@cert-authority` entry (host CA), then promote it
+         *     with `POST /v1/cas/{caId}/promote`, and drain the old key with
+         *     `POST /v1/cas/{caId}/drain` once its certificates have expired. A kind has
+         *     at most one `incoming` CA: a second rotation is a `409` until the first is
+         *     promoted, or deleted with `DELETE /v1/cas/{caId}` to abandon it. NEVER
+         *     returns private material. Platform-RBAC gated (`ca:rotate`) + audited
+         *     (`ca.rotate`).
          *
          *     The incoming key is provisioned in the active CA's backend unless the body
          *     overrides `backend`, which is how a CA is **adopted onto a key service**: the
@@ -1095,6 +1228,82 @@ export interface paths {
          *     Nothing about the private key crosses this API in either direction.
          */
         post: operations["rotateCa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cas/{caId}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caId: components["parameters"]["CaId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote an incoming CA to active (admin).
+         * @description Makes the `incoming` CA named by `caId` the kind's `active` CA, and moves
+         *     the current `active` CA to `outgoing`. From here on every certificate of
+         *     the kind is signed by the promoted key; the outgoing key stays trusted,
+         *     and listed by the public-key export, until it is drained.
+         *
+         *     Promote only after every node trusts the incoming key (session CA) or
+         *     every client trusts it (host CA). The Control Plane cannot see your
+         *     fleet's trust files: a certificate signed by a key a node does not trust
+         *     is refused at that node. The incoming CA's `trustedSince` says how long
+         *     its key has been listed by the export; the audit record of the promote
+         *     states the same as `incomingTrustedForSeconds`.
+         *
+         *     `caId` must be the kind's `incoming` CA; any other state is a `409`.
+         *     Platform-RBAC gated (`ca:rotate`) + audited (`ca.promote`).
+         */
+        post: operations["promoteCa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cas/{caId}/drain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caId: components["parameters"]["CaId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Drain an outgoing CA (admin).
+         * @description Moves the `outgoing` CA named by `caId` to `expired`. Its key leaves the
+         *     kind's trusted set and the public-key export, and the Control Plane stops
+         *     accepting certificates it signed. Remove its line from your nodes' and
+         *     clients' trust files afterwards.
+         *
+         *     A drain waits until certificates the outgoing key signed can no longer
+         *     be valid, counted from when it became `outgoing`:
+         *     - session CA: the inner-leg certificate lifetime (5 minutes);
+         *     - host CA: the host-certificate lifetime (`sessionlayer.mtls.host-cert-ttl`,
+         *       1 hour by default), because Gateways keep presenting host certificates
+         *       the old key signed until those expire;
+         *     - user-facing CA: no wait, because its certificates are issued outside the
+         *       Control Plane and their lifetimes are unknown to it.
+         *
+         *     Earlier, a drain is a `409` naming when it is allowed. Set `force` to drain
+         *     at once. This is the emergency path for a key believed compromised: lock
+         *     the affected identities first.
+         *
+         *     `caId` must be an `outgoing` CA; any other state is a `409`. Platform-RBAC
+         *     gated (`ca:rotate`) + audited (`ca.drain`, with whether it was forced).
+         */
+        post: operations["drainCa"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1144,11 +1353,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Export an SSH CA's public key (admin).
-         * @description Returns the PUBLIC key of the active CA of one SSH kind, in the two forms
-         *     an operator actually needs: the DER SubjectPublicKeyInfo (base64) and the
-         *     OpenSSH one-line authorized-key form. Installing a node requires the
-         *     session CA's public key in `TrustedUserCAKeys` - without an export path
+         * Export an SSH CA's public keys (admin).
+         * @description Returns the PUBLIC keys of one SSH kind, in the two forms an operator
+         *     actually needs: the DER SubjectPublicKeyInfo (base64) and the OpenSSH
+         *     one-line authorized-key form.
+         *
+         *     The top-level fields describe the `active` key. `trusted` lists every key
+         *     the kind currently trusts: the `incoming` key of a rotation in progress,
+         *     the `active` key, and an `outgoing` key not yet drained. That is the set a
+         *     node's `TrustedUserCAKeys` (session CA) or a client's `@cert-authority`
+         *     entries (host CA) must hold, so a rotation never refuses a session.
+         *     Installing a node requires the session CA's keys - without an export path
          *     the only source is a `SELECT` against `runtime.ca_key_material` as the
          *     database owner, on the path every node install must walk.
          *
@@ -1335,8 +1550,9 @@ export interface paths {
         put?: never;
         /**
          * Create a service account (admin).
-         * @description Creates a machine-consumer definition. A `keyReference` that looks like
-         *     private material is a `422`. The response NEVER contains a secret.
+         * @description Creates a machine-consumer definition. The response NEVER contains a
+         *     secret: a client authenticates with one of the service account's
+         *     credentials (`POST /v1/service-accounts/{serviceAccountId}/credentials`).
          *     Machine tokens all share the Control Plane's token lifetime
          *     (`expires_in` on the token response). Platform-RBAC gated
          *     (`user:manage`) + audited.
@@ -1364,8 +1580,8 @@ export interface paths {
         get: operations["getServiceAccount"];
         /**
          * Update a service account (admin).
-         * @description Replaces a service account's mutable fields (the `name` is immutable). A bad
-         *     `keyReference` is a `422`; a stale `version` is a `409`.
+         * @description Replaces a service account's mutable fields (the `name` is immutable). A
+         *     stale `version` is a `409`.
          *     Platform-RBAC gated (`user:manage`) + audited.
          */
         put: operations["updateServiceAccount"];
@@ -2166,6 +2382,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/audit-chain/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Verify the audit hash chain by recomputing it (admin).
+         * @description Recomputes each row's `recordHash` from its content, in `seq` order, and
+         *     checks that each row's `prevHash` is the `recordHash` of the row before
+         *     it and that `occurredAt` never decreases along the chain. Every row is
+         *     walked: a row without a hash is a failure, never skipped. This is the
+         *     content check a linkage walk over `GET /v1/audit-events` cannot make:
+         *     the canonical encoding the hash covers is the Control Plane's own and is
+         *     not part of this contract.
+         *
+         *     Without `fromSeq` the walk starts at the oldest retained row and checks
+         *     that start. Retention drops whole old partitions, and each prune writes
+         *     an `audit.prune` row into the chain naming the oldest row it left; the
+         *     oldest retained row must be that boundary or, if nothing was ever
+         *     pruned, the first row ever written. Rows removed from the start of the
+         *     chain any other way fail as `prune_boundary_mismatch`. With `fromSeq`
+         *     and `recordHash` the walk starts at a checkpoint instead: the row at
+         *     `fromSeq` must exist and recompute to `recordHash`, a value recorded
+         *     earlier and kept somewhere the platform cannot write. `anchor` says
+         *     which start was checked.
+         *
+         *     One call walks at most `maxRows` rows. When `complete` is false and
+         *     `valid` is true, verify the next page from this page's head:
+         *     `fromSeq=head.seq` and `recordHash=head.recordHash`. Consecutive pages
+         *     share their boundary row, so a run of pages is one walk.
+         *
+         *     One verification runs at a time on each Control Plane replica; a call
+         *     made while one is running is a `429`. Retry later.
+         *
+         *     What it cannot show. A truncated tail still verifies, so it cannot show
+         *     that the newest rows were not removed. And the hash is not keyed: anyone
+         *     holding the Control Plane's runtime database credential can append rows
+         *     that chain correctly, and the database owner can rewrite the chain from
+         *     a point on. Forward every event off the platform as it is written, and
+         *     keep checkpoints where the platform cannot write: the newest row's `seq`
+         *     and `recordHash` at a regular interval, and the boundary of each
+         *     `audit.prune` row after each prune.
+         *
+         *     A broken chain is a `200` with `valid: false`, not an error.
+         *     Platform-RBAC gated: an unscoped `audit:read` binding only, as for the
+         *     chain fields of `AuditEventResource`, because a walk reveals rows and
+         *     sequence numbers a scoped reader may not see; a scoped reader gets
+         *     `403`. Audited (`audit.verify`).
+         */
+        get: operations["verifyAuditChain"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/audit-events": {
         parameters: {
             query?: never;
@@ -2449,6 +2725,18 @@ export interface components {
             expiresAt: string;
             /** Format: date-time */
             revokedAt?: string;
+            /**
+             * @description How the pin came to exist. `admin`: created through `POST /v1/pins`.
+             *     `auto`: created by the Control Plane on the authorization that
+             *     followed an OTP or device-flow login, for a key the user proved they
+             *     hold in that connection. An auto pin is bound to the login's source
+             *     address (a /32, or a /64 for IPv6), carries the decision's allowed
+             *     logins as its principals, and expires no later than the decision's
+             *     grant. A later login with the same key reissues it. Revoke an auto
+             *     pin like any other.
+             * @enum {string}
+             */
+            origin: "admin" | "auto";
         };
         /** Pin List */
         PinList: {
@@ -2468,10 +2756,8 @@ export interface components {
         IssueServiceAccountCredentialRequest: {
             /** @enum {string} */
             credentialType: "private_key_jwt" | "client_secret";
-            /** @description For private_key_jwt - the client's public key (PEM). Public material only. */
+            /** @description Required for `private_key_jwt`: the client's RSA or EC public key as a PEM `PUBLIC KEY` (SubjectPublicKeyInfo). Missing, or anything that is not such a key (a private key included), is a `400`. Rotate a key by issuing a credential for the new one and revoking the old. */
             publicKeyPem?: string;
-            /** @description For private_key_jwt - a JWKS URI reference (alternative to publicKeyPem). */
-            jwksUri?: string;
             /**
              * Format: int64
              * @description Credential lifetime in seconds, 1 to 31536000 (365 days). Omitted: 7776000 (90 days) for a `client_secret`, 31536000 (365 days) for `private_key_jwt`. Out of range is a `422`.
@@ -2939,12 +3225,12 @@ export interface components {
         };
         /**
          * Register Break-glass Credential Request
-         * @description Registers a break-glass FIDO2 sk-ecdsa PUBLIC key. Public material only.
+         * @description Registers a break-glass FIDO2 security-key PUBLIC key. Public material only.
          */
         RegisterBreakglassCredentialRequest: {
             /**
              * Format: byte
-             * @description The OpenSSH sk-ecdsa-sha2-nistp256 wire pubkey blob (base64). PUBLIC.
+             * @description The OpenSSH `sk-ecdsa-sha2-nistp256@openssh.com` or `sk-ssh-ed25519@openssh.com` wire public-key blob (base64): the second field of the `.pub` line. Any other key type is a `400`. PUBLIC.
              */
             publicKey: string;
             /** @description The break-glass operator identity this key resolves to. */
@@ -3111,7 +3397,7 @@ export interface components {
         CaKind: "user" | "session" | "host";
         /**
          * CA Backend
-         * @description Where a CA's private key lives. Three of these can actually sign:
+         * @description Where a CA's private key lives. All four can sign:
          *
          *     - `local` - the key is in the Control Plane's database, encrypted under an
          *       operator KEK. Always available.
@@ -3122,11 +3408,12 @@ export interface components {
          *     - `aws_kms` - the key is in AWS KMS and never leaves it. The Control Plane
          *       signs by calling `Sign` on a pinned key ARN, and the deployment must have
          *       `sessionlayer.ca.aws.*` configured; the same fail-closed rule applies.
-         *
-         *     `vault` is an **integration seam with no implementation**: the interface
-         *     exists for a deployment to bind, but this build cannot produce a signer for
-         *     it, so a CA naming it would accept the write and then fail every signature.
-         *     Creating or updating a CA onto it is rejected (`422`).
+         *     - `vault` - the key is in a HashiCorp Vault or OpenBao SSH secrets engine
+         *       and never leaves it. The Control Plane sends only the subject's public key
+         *       to `POST /v1/<mount>/sign/<role>`, never `/issue`, and checks every field
+         *       and the signature of the certificate it gets back against the CA key
+         *       pinned when the CA was adopted. The deployment must have
+         *       `sessionlayer.ca.vault.*` configured; the same fail-closed rule applies.
          *
          *     The set is deliberately never narrowed - a row an upgraded deployment
          *     already holds must stay readable.
@@ -3342,6 +3629,20 @@ export interface components {
             createdAt?: string;
             /** Format: date-time */
             updatedAt?: string;
+            /**
+             * Format: date-time
+             * @description When this CA's key entered its kind's trusted set: the moment the CA
+             *     was created, `incoming` by a rotation or `active` by a create. From
+             *     then on the public-key export lists the key, so this is when its
+             *     distribution to nodes (session CA) or clients (host CA) could begin.
+             *     It never changes: a CA's key cannot change once the CA exists.
+             *
+             *     Before promoting, compare it with how long your fleet takes to pick
+             *     up a new trusted key. On a promote response, `updatedAt` minus
+             *     `trustedSince` is how long the key had been trusted before it began
+             *     signing.
+             */
+            readonly trustedSince?: string;
         };
         /** Create CA Request */
         CreateCaRequest: {
@@ -3373,13 +3674,20 @@ export interface components {
             algorithm?: components["schemas"]["CaAlgorithm"];
             /**
              * @description The backend the incoming key lives in; defaults to the active CA's.
-             *     Naming a backend this build has no signer for is a `422` - the check
-             *     happens before anything is written, so a rotation cannot leave the CA
-             *     kind pointing at a key nothing can sign with.
+             *     Naming a backend this Control Plane is not configured for is a `422` -
+             *     the check happens before anything is written, so a rotation cannot
+             *     leave the CA kind pointing at a key nothing can sign with.
              *
              *     When this is `azure_keyvault`, `keyReference` is required and must be a
              *     fully **versioned** Key Vault key identifier. When it is `aws_kms`,
-             *     `keyReference` is required and must be a KMS **key ARN**.
+             *     `keyReference` is required and must be a KMS **key ARN**. When it is
+             *     `vault`, `keyReference` is required and must be `<mount>/roles/<role>`.
+             *
+             *     A key service whose key cannot back the CA - the wrong key type, a
+             *     role that would sign outside the certificate profile, a service that
+             *     cannot be reached - is a `409` naming what to change. So is a key, or
+             *     a Vault mount, that is or ever was another CA kind's: a key is never
+             *     reused across kinds, even after the CA that held it is retired.
              */
             backend?: components["schemas"]["CaBackend"];
             /**
@@ -3398,8 +3706,32 @@ export interface components {
              *     refused for the same reason: `kms:UpdateAlias` repoints an alias without
              *     changing anything the Control Plane can see, which swaps the signing key
              *     underneath a CA whose old public half is already distributed.
+             *
+             *     For `vault` this is `<mount>/roles/<role>`, the path the role is written
+             *     to (for example `ssh-session/roles/session`); the mount may contain
+             *     slashes. The Vault server and namespace come from the Control Plane's
+             *     configuration, never from the reference. Adoption only reads: it checks
+             *     the role and pins the CA key that role signs with, and writes nothing to
+             *     Vault. A role that would sign outside the certificate profile is
+             *     refused. For the user-facing CA the role must not let the requester
+             *     choose the key id, and on OpenBao it must pin `issuer_ref` to an issuer
+             *     id rather than float on the mount's default.
              */
             keyReference?: string;
+        };
+        /**
+         * Drain CA Request
+         * @description Optional settings for draining an outgoing CA.
+         */
+        DrainCaRequest: {
+            /**
+             * @description Drain at once, without waiting for certificates the outgoing key
+             *     signed to expire. For a key believed compromised: lock the affected
+             *     identities first. Sessions whose certificates the drained key signed
+             *     are refused from then on.
+             * @default false
+             */
+            force: boolean;
         };
         /** CA Page */
         CaPage: {
@@ -3408,7 +3740,7 @@ export interface components {
         };
         /**
          * CA Public Key
-         * @description The active CA's PUBLIC key for one SSH kind - the material a node or a client pins to verify certificates this CA issues. No private key, key reference, or wrapped material appears here or can be derived from it.
+         * @description The PUBLIC keys of one SSH kind - the material a node or a client pins to verify certificates this kind's CAs issue. The top-level fields are the active key; `trusted` is every key the kind trusts. No private key, key reference, or wrapped material appears here or can be derived from it.
          */
         CaPublicKey: {
             caKind: components["schemas"]["CaKind"];
@@ -3419,6 +3751,22 @@ export interface components {
             /** @description The same key as a single OpenSSH authorized-key line (`ecdsa-sha2-nistp256 AAAA...`), ready to write into `TrustedUserCAKeys` or a `@cert-authority` entry. */
             opensshPublicKey: string;
             /** @description The OpenSSH `SHA256:...` fingerprint of `opensshPublicKey`, as `ssh-keygen -l` prints it, so an operator can verify what they installed matches what the Control Plane serves. */
+            fingerprint: string;
+            /** @description Every key this kind trusts - `incoming`, `active` and `outgoing` - active first. Write every `opensshPublicKey` here into the trust file; a key that leaves this list after a drain can be removed. */
+            trusted: components["schemas"]["CaTrustedKey"][];
+        };
+        /**
+         * CA Trusted Key
+         * @description One trusted PUBLIC key of an SSH kind, with the rotation state of its CA.
+         */
+        CaTrustedKey: {
+            rotationState: components["schemas"]["CaRotationState"];
+            algorithm: components["schemas"]["CaAlgorithm"];
+            /** @description The public key as base64-encoded DER SubjectPublicKeyInfo. */
+            publicKeySpkiDer: string;
+            /** @description The same key as a single OpenSSH authorized-key line. */
+            opensshPublicKey: string;
+            /** @description The OpenSSH `SHA256:...` fingerprint of `opensshPublicKey`. */
             fingerprint: string;
         };
         /**
@@ -3431,8 +3779,6 @@ export interface components {
             name: string;
             description?: string;
             authMethod: components["schemas"]["ServiceAccountAuthMethod"];
-            /** @description A public key / JWKS reference only - NEVER a secret. */
-            keyReference?: string;
             origin: components["schemas"]["Origin"];
             /** Format: int64 */
             version: number;
@@ -3446,14 +3792,11 @@ export interface components {
             name: string;
             description?: string;
             authMethod?: components["schemas"]["ServiceAccountAuthMethod"];
-            /** @description A public key / JWKS reference only - private material is rejected (422). */
-            keyReference?: string;
         };
         /** Update Service Account Request */
         UpdateServiceAccountRequest: {
             description?: string;
             authMethod?: components["schemas"]["ServiceAccountAuthMethod"];
-            keyReference?: string;
             /** Format: int64 */
             version: number;
         };
@@ -3919,7 +4262,7 @@ export interface components {
         };
         /**
          * Group Snapshot State
-         * @description `fresh`: the IdP asserted these groups less than the configured snapshot TTL ago, so group allows match them. `stale`: the assertion is older; membership is unknown until the identity signs in again.
+         * @description `fresh`: the IdP asserted these groups less than the configured snapshot TTL ago, so group allows match them. `stale`: the assertion is older, or the Control Plane invalidated the snapshot because a later sign-in's groups could not be captured; membership is unknown until the identity signs in again.
          * @enum {string}
          */
         GroupSnapshotState: "fresh" | "stale";
@@ -3952,7 +4295,7 @@ export interface components {
             state: components["schemas"]["GroupSnapshotState"];
             /**
              * Format: date-time
-             * @description `assertedAt` plus the configured snapshot TTL. From this instant the entry is `stale`.
+             * @description When the entry stops being fresh: `assertedAt` plus the configured snapshot TTL or, for a snapshot the Control Plane invalidated, the invalidation if that came first. From this instant the entry is `stale`.
              */
             staleAt: string;
         };
@@ -4098,8 +4441,66 @@ export interface components {
             seq?: number;
             /** @description The preceding row's `recordHash`; 64 zeroes only on the first row ever written. Walking `prevHash[n+1] == recordHash[n]` proves the returned rows are contiguous and unreordered. Retention drops whole old partitions, so the oldest RETAINED row's `prevHash` names a row that no longer exists: start a verification at that row and take its `prevHash` as given. Unscoped `audit:read` only. */
             prevHash?: string;
-            /** @description This row's chain hash, lowercase hex. Recomputing it independently requires reproducing the server's canonical encoding of the event byte-for-byte, which this contract does not specify; over the API the reliable check is linkage. Unscoped `audit:read` only. */
+            /** @description This row's chain hash, lowercase hex. Recomputing it independently requires reproducing the server's canonical encoding of the event byte-for-byte, which this contract does not specify: over this resource the reliable check is linkage, and `GET /v1/audit-chain/verification` has the Control Plane recompute it. Unscoped `audit:read` only. */
             recordHash?: string;
+        };
+        /**
+         * Audit Chain Verification
+         * @description The result of one page of an audit chain walk.
+         */
+        AuditChainVerification: {
+            /** @description The start of the walk checked out (see `anchor`), and every row the walk reached recomputed to its `recordHash`, named the row before it as its `prevHash`, and has an `occurredAt` no earlier than that row's. */
+            valid: boolean;
+            /** @description The walk reached the newest row of the chain as of this read. False when it stopped at `maxRows` or at a failure. */
+            complete: boolean;
+            /**
+             * Format: int64
+             * @description How many rows verified, counting from the first.
+             */
+            rowsVerified: number;
+            /**
+             * @description How the start of the walk was checked. `genesis`: the first row walked is the first row ever written (its `prevHash` is 64 zeroes). `prune_boundary`: it is the oldest row the newest `audit.prune` row left. `checkpoint`: it matched the given `fromSeq` and `recordHash`. `none`: `fromSeq` was given without `recordHash`, so its `prevHash` was taken as given.
+             * @enum {string}
+             */
+            anchor: "genesis" | "prune_boundary" | "checkpoint" | "none";
+            first?: components["schemas"]["AuditChainRow"];
+            head?: components["schemas"]["AuditChainRow"];
+            failure?: components["schemas"]["AuditChainFailure"];
+        };
+        /**
+         * Audit Chain Row
+         * @description One row's place in the chain. As `first`, the row the walk started at; absent when the walk reached no row. As `head`, the last row that verified, and the anchor of the next page; absent when none verified.
+         */
+        AuditChainRow: {
+            /** Format: uuid */
+            auditEventId: string;
+            /** Format: int64 */
+            seq: number;
+            /** Format: date-time */
+            occurredAt: string;
+            prevHash: string;
+            recordHash: string;
+        };
+        /**
+         * Audit Chain Failure
+         * @description Where and why the walk stopped. Present only when `valid` is false; rows after this one were not checked.
+         */
+        AuditChainFailure: {
+            /**
+             * @description `record_hash_mismatch`: the row's content does not recompute to its `recordHash`, so the row was altered. `prev_hash_mismatch`: the row's `prevHash` is not the previous row's `recordHash`, so a row between them was removed or the order changed. `occurred_at_decreasing`: the row's `occurredAt` is earlier than the previous row's; the Control Plane never writes that, so the row was appended or altered outside it. `seq_not_increasing`: two rows share a `seq` or are out of order. `unchained_row`: the row has no `prevHash` or no `recordHash`. `checkpoint_mismatch`: the row at `fromSeq` does not recompute to the given `recordHash`. `checkpoint_not_found`: no row has `seq` equal to `fromSeq`. `prune_boundary_mismatch`: the oldest retained row is not the boundary the newest `audit.prune` row recorded or, with no `audit.prune` row, not the first row ever written, so rows were removed from the start of the chain other than by retention.
+             * @enum {string}
+             */
+            reason: "record_hash_mismatch" | "prev_hash_mismatch" | "occurred_at_decreasing" | "seq_not_increasing" | "unchained_row" | "checkpoint_mismatch" | "checkpoint_not_found" | "prune_boundary_mismatch";
+            /**
+             * Format: uuid
+             * @description The row the walk stopped at. Absent for `checkpoint_not_found`, and for `prune_boundary_mismatch` when the chain is empty.
+             */
+            auditEventId?: string;
+            /**
+             * Format: int64
+             * @description That row's `seq`.
+             */
+            seq?: number;
         };
         /** Audit Event Page */
         AuditEventPage: {
@@ -4108,6 +4509,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description An HTML page for a person, errors included. The status code is the outcome; the markup is not part of the contract. */
+        HtmlPage: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "text/html": string;
+            };
+        };
         /** @description An error occurred. The body is an RFC 9457 problem document; see `ProblemDetails` for the `type` values. */
         Problem: {
             headers: {
@@ -4124,7 +4534,7 @@ export interface components {
          *     Omit for the first page. An unrecognised cursor is a `400`.
          */
         Cursor: string;
-        /** @description Maximum items to return in one page (the server clamps to its maximum). */
+        /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
         Limit: number;
         /**
          * @description Optional client-generated idempotency key scoping a mutating request. A
@@ -4322,6 +4732,133 @@ export interface operations {
                 };
             };
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDeviceVerificationPage: {
+        parameters: {
+            query?: {
+                /** @description Fills in the code field. Never acted on by itself. */
+                user_code?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["HtmlPage"];
+            404: components["responses"]["HtmlPage"];
+        };
+    };
+    submitDeviceUserCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @description The code the SSH client shows, such as `ABCD-EFGH`. Case and separators are ignored. */
+                    user_code?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The sign-in started; the browser continues at the identity provider. */
+            303: {
+                headers: {
+                    /** @description The identity provider's authorization endpoint, with this sign-in's request. */
+                    Location?: string;
+                    /** @description The cookie that binds the sign-in to this browser. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["HtmlPage"];
+            403: components["responses"]["HtmlPage"];
+            404: components["responses"]["HtmlPage"];
+            429: components["responses"]["HtmlPage"];
+        };
+    };
+    confirmDeviceSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /**
+                     * Format: uuid
+                     * @description The sign-in being confirmed.
+                     */
+                    login?: string;
+                    /** @description The single-use token the confirmation page carries. */
+                    confirm_token?: string;
+                    /** @enum {string} */
+                    decision?: "approve" | "deny";
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["HtmlPage"];
+            400: components["responses"]["HtmlPage"];
+            403: components["responses"]["HtmlPage"];
+            404: components["responses"]["HtmlPage"];
+        };
+    };
+    completeOidcSignIn: {
+        parameters: {
+            query?: {
+                /** @description The authorization code (OIDC Core §3.1.2.5). */
+                code?: string;
+                /** @description The state the Control Plane sent with the authorization request. */
+                state?: string;
+                /** @description The identity provider's error code (OIDC Core §3.1.2.6). */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["HtmlPage"];
+            400: components["responses"]["HtmlPage"];
+            404: components["responses"]["HtmlPage"];
+        };
+    };
+    receiveBackchannelLogout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @description The logout token, a JWT signed by the identity provider. */
+                    logout_token?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The token was valid and the identity's pins are revoked. No body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -5243,7 +5780,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -5390,7 +5927,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -5537,7 +6074,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -5684,7 +6221,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -5847,7 +6384,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Rotation completed; the new active CA configuration. */
+            /** @description Rotation begun; the new `incoming` CA configuration. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5861,6 +6398,79 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    promoteCa: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-generated idempotency key scoping a mutating request. A
+                 *     retry with the same key, method, and path returns the original response and
+                 *     never repeats the side effect; the same key with a different request body is
+                 *     a `422`. Keys are retained for a bounded TTL.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                caId: components["parameters"]["CaId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The promoted CA configuration, now `active`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaResource"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    drainCa: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional client-generated idempotency key scoping a mutating request. A
+                 *     retry with the same key, method, and path returns the original response and
+                 *     never repeats the side effect; the same key with a different request body is
+                 *     a `422`. Keys are retained for a bounded TTL.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                caId: components["parameters"]["CaId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DrainCaRequest"];
+            };
+        };
+        responses: {
+            /** @description The drained CA configuration, now `expired`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaResource"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -5899,7 +6509,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The active CA's public key (public material only). */
+            /** @description The kind's trusted public keys, active first (public material only). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5994,7 +6604,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
                 /** @description Filter to one Gateway name. */
                 name?: string;
@@ -6081,7 +6691,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -6137,7 +6747,6 @@ export interface operations {
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
-            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -6194,7 +6803,6 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
-            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -6228,7 +6836,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -6375,7 +6983,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -6522,7 +7130,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -6669,7 +7277,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -6784,7 +7392,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -7033,7 +7641,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
                 /** @description Filter to one subject identity. */
                 identity?: string;
@@ -7135,7 +7743,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
                 /** @description Filter to one subject identity - the unit the cap is enforced per. */
                 identity?: string;
@@ -7233,7 +7841,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
                 /** @description Filter to one identity, matched exactly as the identity claim resolves it. An identity with no snapshot returns an empty page. */
                 identity?: string;
@@ -7268,7 +7876,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
                 /** @description Filter to one session id. */
                 sessionId?: string;
@@ -7460,6 +8068,37 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    verifyAuditChain: {
+        parameters: {
+            query?: {
+                /** @description Start at the first chained row whose `seq` is at least this. Without `recordHash` that row's `prevHash` is taken as given; with it, the row must have exactly this `seq`. Omit to start at the oldest retained row. */
+                fromSeq?: number;
+                /** @description The `recordHash` recorded earlier for the row at `fromSeq`: a checkpoint, or the previous page's `head.recordHash`. Lowercase hex. Requires `fromSeq`. */
+                recordHash?: string;
+                /** @description The most rows this call walks. */
+                maxRows?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The walk ran. `valid` says whether every row it reached verified. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditChainVerification"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     searchAuditEvents: {
         parameters: {
             query?: {
@@ -7468,7 +8107,7 @@ export interface operations {
                  *     Omit for the first page. An unrecognised cursor is a `400`.
                  */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Maximum items to return in one page (the server clamps to its maximum). */
+                /** @description Maximum items to return in one page, from 1 to 200. A value outside that range is a `400`; it is not clamped. */
                 limit?: components["parameters"]["Limit"];
                 /** @description Filter by acting identity. */
                 actor?: string;

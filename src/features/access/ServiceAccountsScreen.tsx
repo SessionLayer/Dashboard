@@ -73,16 +73,12 @@ function ServiceAccountForm({
   const [authMethod, setAuthMethod] = useState<ServiceAccountAuthMethod>(
     existing?.authMethod ?? 'private_key_jwt',
   );
-  const [keyReference, setKeyReference] = useState(
-    existing?.keyReference ?? '',
-  );
 
   const pending = create.isPending || update.isPending;
 
   const submit = () => {
     const trimmedDescription =
       description.trim() === '' ? undefined : description;
-    const trimmedKeyRef = keyReference.trim() === '' ? undefined : keyReference;
     if (existing) {
       update.mutate(
         {
@@ -90,7 +86,6 @@ function ServiceAccountForm({
           body: {
             description: trimmedDescription,
             authMethod,
-            keyReference: trimmedKeyRef,
             version: existing.version,
           },
         },
@@ -102,7 +97,6 @@ function ServiceAccountForm({
           name,
           description: trimmedDescription,
           authMethod,
-          keyReference: trimmedKeyRef,
         },
         { onSuccess: onDone },
       );
@@ -127,12 +121,6 @@ function ServiceAccountForm({
         options={AUTH_METHOD_OPTIONS}
         required
       />
-      <TextField
-        label="Key reference"
-        value={keyReference}
-        onChange={setKeyReference}
-        hint="A public key / JWKS reference only — never a secret."
-      />
       <MutationError error={existing ? update.error : create.error} />
       <FormActions>
         <Button variant="ghost" onClick={onDone} disabled={pending}>
@@ -156,7 +144,6 @@ function CredentialsPanel({ account }: { account: ServiceAccountResource }) {
   const [credentialType, setCredentialType] =
     useState<CredentialType>('private_key_jwt');
   const [publicKeyPem, setPublicKeyPem] = useState('');
-  const [jwksUri, setJwksUri] = useState('');
   const [ttl, setTtl] = useState<number | ''>('');
   const [revokeId, setRevokeId] = useState('');
   const [pendingRevoke, setPendingRevoke] = useState<string | undefined>(
@@ -174,10 +161,6 @@ function CredentialsPanel({ account }: { account: ServiceAccountResource }) {
           credentialType === 'private_key_jwt' && publicKeyPem.trim() !== ''
             ? publicKeyPem
             : undefined,
-        jwksUri:
-          credentialType === 'private_key_jwt' && jwksUri.trim() !== ''
-            ? jwksUri
-            : undefined,
         ttlSeconds: ttl === '' ? undefined : ttl,
       },
     });
@@ -193,23 +176,14 @@ function CredentialsPanel({ account }: { account: ServiceAccountResource }) {
         options={CREDENTIAL_TYPE_OPTIONS}
       />
       {credentialType === 'private_key_jwt' && (
-        <>
-          <TextareaField
-            label="Public key (PEM)"
-            value={publicKeyPem}
-            onChange={setPublicKeyPem}
-            rows={3}
-            monospace
-            hint="Public material only."
-          />
-          <TextField
-            label="JWKS URI"
-            type="url"
-            value={jwksUri}
-            onChange={setJwksUri}
-            hint="Alternative to a PEM public key."
-          />
-        </>
+        <TextareaField
+          label="Public key (PEM)"
+          value={publicKeyPem}
+          onChange={setPublicKeyPem}
+          rows={3}
+          monospace
+          hint="Required: the client's RSA or EC public key. Public material only."
+        />
       )}
       <NumberField
         label="Credential TTL (seconds)"
@@ -337,11 +311,6 @@ function ServiceAccountDetail({
         </Detail>
         <Detail label="Auth method">
           <Badge tone="info">{row.authMethod}</Badge>
-        </Detail>
-        <Detail label="Key reference">
-          {row.keyReference !== undefined && row.keyReference !== ''
-            ? row.keyReference
-            : '—'}
         </Detail>
         <Detail label="Origin">
           <OriginBadge origin={row.origin} />

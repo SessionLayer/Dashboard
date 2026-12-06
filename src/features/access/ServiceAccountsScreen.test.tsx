@@ -15,7 +15,6 @@ const sa = (
   name: 'ci-deployer',
   description: 'CI consumer',
   authMethod: 'private_key_jwt',
-  keyReference: 'https://ci/jwks.json',
   origin: 'api',
   version: 4,
   ...over,
@@ -151,6 +150,25 @@ describe('ServiceAccountsScreen', () => {
     expect(
       screen.getByText(/changed since you loaded it/i),
     ).toBeInTheDocument();
+  });
+
+  it('asks for neither a key reference nor a JWKS URI', async () => {
+    server.use(http.get(cp('/v1/service-accounts'), () => page([sa()])));
+    renderWithProviders(<ServiceAccountsScreen />, {
+      authenticated: true,
+      permissions: [...MANAGE],
+    });
+    await screen.findByText('ci-deployer');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'New service account…' }),
+    );
+    expect(screen.queryByLabelText('Key reference')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByText('ci-deployer'));
+    expect(
+      await screen.findByLabelText('Public key (PEM)', { exact: false }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('JWKS URI')).not.toBeInTheDocument();
   });
 
   it('issues a credential and reveals the one-time secret', async () => {

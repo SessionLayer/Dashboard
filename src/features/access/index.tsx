@@ -102,6 +102,17 @@ const demoCaPublicKey: CaPublicKey = {
   opensshPublicKey:
     'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPYAI1wbmxuq1aw5Jd40HXdnYEfDG+jK7cEanzalp7OD7PSW6ThuMrwWeekQ+n+JGWujDob+UI1HMhRnTXP2lAg= sessionlayer-session-ca',
   fingerprint: 'SHA256:l0aBc9mQ1e2Zx7pQwErTyUiOpAsDfGhJkLzXcVbNm10',
+  trusted: [
+    {
+      rotationState: 'active',
+      algorithm: 'ecdsa-p256',
+      publicKeySpkiDer:
+        'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9gAjXBubG6rVrDkl3jQdd2dgR8Mb6MrtwRqfNqWns4Ps9JbpOG4yvBZ56RD6f4kZa6MOhv5QjUcyFGdNc/aUCA==',
+      opensshPublicKey:
+        'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPYAI1wbmxuq1aw5Jd40HXdnYEfDG+jK7cEanzalp7OD7PSW6ThuMrwWeekQ+n+JGWujDob+UI1HMhRnTXP2lAg= sessionlayer-session-ca',
+      fingerprint: 'SHA256:l0aBc9mQ1e2Zx7pQwErTyUiOpAsDfGhJkLzXcVbNm10',
+    },
+  ],
 };
 
 const demoServiceAccount: ServiceAccountResource = {
@@ -109,7 +120,6 @@ const demoServiceAccount: ServiceAccountResource = {
   name: 'ci-deployer',
   description: 'CI/CD pipeline consumer.',
   authMethod: 'private_key_jwt',
-  keyReference: 'https://ci.example/.well-known/jwks.json',
   origin: 'api',
   version: 1,
 };
