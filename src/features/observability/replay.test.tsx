@@ -6,30 +6,44 @@ import { renderWithProviders } from '../../test/utils';
 import { server } from '../../test/server';
 import { cp, ok, page } from '../../test/msw';
 import {
+  anchorFor,
+  asciicastPayload,
   generateCustomerKeypair,
-  sealAsciicast,
+  sealRecording,
+  type CustomerKeypair,
 } from '../../test/recordingFixture';
-import { importCustomerPrivateKey } from '../../crypto/slrec';
+import { importCustomerKey } from '../../crypto/slrec';
 import type { RecordingResource } from '../../api/types';
 import { RecordingsScreen } from './RecordingsScreen';
-import { loadExportBytes } from './replay';
+import {
+  decodePayload,
+  loadExportBytes,
+  RecordingRejectedError,
+} from './replay';
 
-const CAST =
-  '{"version":2,"width":80,"height":10,"timestamp":1700000000}\n' +
-  '[0.10,"o","$ whoami\\r\\n"]\n' +
-  '[0.20,"i","secretpw\\r"]\n' +
-  '[0.30,"o","admin\\r\\n"]\n' +
-  '[0.40,"m","sftp: GET /etc/hosts (312 bytes)"]\n';
+const REC_ID = '11111111-1111-1111-1111-111111111111';
+const MARKER =
+  '{"type":"file-transfer","operation":"read","path":"/etc/hosts","direction":"download","size":312,"sha256":""}';
+const CAST = asciicastPayload(
+  REC_ID,
+  [
+    [0.1, 'o', '$ whoami\r\n'],
+    [0.2, 'i', 'secretpw\r'],
+    [0.3, 'o', 'admin\r\n'],
+    [0.4, 'm', MARKER],
+  ],
+  { width: 80, height: 10 },
+);
+const MARKER_LABEL = 'read /etc/hosts (312 bytes)';
 
-const REC: RecordingResource = {
-  id: '11111111-1111-1111-1111-111111111111',
+const BASE: RecordingResource = {
+  id: REC_ID,
   sessionId: '22222222-2222-2222-2222-222222222222',
   identity: 'alice',
   nodeId: '33333333-3333-3333-3333-333333333333',
   format: 'asciicast-v2',
   status: 'finalized',
   wormMode: 'governance',
-  sizeBytes: 4096,
   legalHold: false,
   retentionUntil: '2027-01-01T00:00:00Z',
   startedAt: '2026-07-01T00:00:00Z',
@@ -38,6 +52,41 @@ const REC: RecordingResource = {
 };
 
 const OBJ_URL = 'https://obj.test/rec';
+
+interface Served {
+  pair: CustomerKeypair;
+  object: Uint8Array;
+  record: RecordingResource;
+}
+
+/** Seal CAST, and build the Control Plane record the Gateway would report. */
+async function sealed(
+  overrides: Partial<RecordingResource> = {},
+): Promise<Served> {
+  const pair = await generateCustomerKeypair();
+  const object = await sealRecording(pair.point, CAST, {
+    chunkSizes: [30, 25],
+  });
+  const record: RecordingResource = {
+    ...BASE,
+    ...(await anchorFor(object, CAST, pair.point)),
+    ...overrides,
+  };
+  return { pair, object, record };
+}
+
+/** Serve `record` from the Control Plane and `body` from the object store. */
+function serve(record: RecordingResource, body: Uint8Array): void {
+  const signed = () =>
+    ok({ url: OBJ_URL, method: 'GET', expiresAt: '2030-01-01T00:00:00Z' });
+  server.use(
+    http.get(cp('/v1/recordings'), () => page([record])),
+    http.get(cp('/v1/recordings/:id'), () => ok(record)),
+    http.post(cp('/v1/recordings/:id/replay'), signed),
+    http.post(cp('/v1/recordings/:id/export'), signed),
+    http.get(OBJ_URL, () => HttpResponse.arrayBuffer(body.slice().buffer)),
+  );
+}
 
 function keyFile(pem: string): File {
   return new File([pem], 'customer.pem', { type: 'application/x-pem-file' });
@@ -49,76 +98,169 @@ async function loadKeyIntoScreen(pem: string): Promise<void> {
   await screen.findByText('Key loaded');
 }
 
-describe('recording replay (client-side decrypt)', () => {
+async function openReplay(pem: string): Promise<void> {
+  renderWithProviders(<RecordingsScreen />, {
+    authenticated: true,
+    permissions: ['recording:replay'],
+  });
+  await loadKeyIntoScreen(pem);
+  fireEvent.click(await screen.findByRole('button', { name: 'Replay' }));
+}
+
+function captureDownloads(): { names: string[] } {
+  const captured = { names: [] as string[] };
+  Object.defineProperty(URL, 'createObjectURL', {
+    value: vi.fn(() => 'blob:mock'),
+    configurable: true,
+  });
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    value: vi.fn(),
+    configurable: true,
+  });
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    captured.names.push(this.download);
+  });
+  return captured;
+}
+
+async function openExport(pem: string): Promise<void> {
+  renderWithProviders(<RecordingsScreen />, {
+    authenticated: true,
+    permissions: ['recording:export'],
+  });
+  await loadKeyIntoScreen(pem);
+  fireEvent.click(await screen.findByRole('button', { name: 'Export' }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Download .cast' }),
+  );
+}
+
+describe('recording replay (client-side read and verification)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('decrypts a sealed recording in the browser and plays the output + a marker', async () => {
-    const { spki, privateKeyPem } = await generateCustomerKeypair();
-    const object = await sealAsciicast(spki, CAST, [30, 25]);
+  it('plays an authenticated recording and says it is authenticated', async () => {
+    const { pair, object, record } = await sealed();
+    serve(record, object);
+    await openReplay(pair.privateKeyPem);
 
-    server.use(
-      http.get(cp('/v1/recordings'), () =>
-        page([{ ...REC, sizeBytes: object.length }]),
-      ),
-      http.post(cp('/v1/recordings/:id/replay'), () =>
-        ok({ url: OBJ_URL, method: 'GET', expiresAt: '2030-01-01T00:00:00Z' }),
-      ),
-      http.get(OBJ_URL, () => HttpResponse.arrayBuffer(object.buffer)),
-    );
-
-    renderWithProviders(<RecordingsScreen />, {
-      authenticated: true,
-      permissions: ['recording:replay'],
-    });
-
-    await loadKeyIntoScreen(privateKeyPem);
-    fireEvent.click(await screen.findByRole('button', { name: 'Replay' }));
-
+    expect(await screen.findByText(MARKER_LABEL)).toBeInTheDocument();
+    expect(screen.getByText('AUTHENTICATED')).toBeInTheDocument();
     expect(
-      await screen.findByText('sftp: GET /etc/hosts (312 bytes)'),
+      screen.getByText(/against the Control Plane record/),
     ).toBeInTheDocument();
-
     fireEvent.change(screen.getByRole('slider', { name: 'Seek recording' }), {
       target: { value: '999' },
     });
     expect(await screen.findByText('admin')).toBeInTheDocument();
   });
 
-  it('shows a graceful error for the WRONG key and never crashes', async () => {
-    const sealed = await generateCustomerKeypair();
+  it('refuses the wrong key by name, and shows nothing', async () => {
+    const { object, record } = await sealed();
     const other = await generateCustomerKeypair();
-    const object = await sealAsciicast(sealed.spki, CAST);
-
-    server.use(
-      http.get(cp('/v1/recordings'), () =>
-        page([{ ...REC, sizeBytes: object.length }]),
-      ),
-      http.post(cp('/v1/recordings/:id/replay'), () =>
-        ok({ url: OBJ_URL, method: 'GET', expiresAt: '2030-01-01T00:00:00Z' }),
-      ),
-      http.get(OBJ_URL, () => HttpResponse.arrayBuffer(object.buffer)),
-    );
-
-    renderWithProviders(<RecordingsScreen />, {
-      authenticated: true,
-      permissions: ['recording:replay'],
-    });
-
-    await loadKeyIntoScreen(other.privateKeyPem);
-    fireEvent.click(await screen.findByRole('button', { name: 'Replay' }));
+    serve(record, object);
+    await openReplay(other.privateKeyPem);
 
     expect(
-      await screen.findByText(/Wrong key or corrupt recording/i),
+      await screen.findByText('Wrong key for this recording.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        new RegExp(`sealed to the key with ID ${record.kid ?? ''}`),
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByText('admin')).not.toBeInTheDocument();
   });
 
+  it('rejects an object whose content digest differs from the record', async () => {
+    const { pair, object, record } = await sealed();
+    // A different object of exactly the same length, sealed to the same
+    // public key: anyone holding the public key can make one.
+    const forged = await sealRecording(pair.point, CAST, {
+      chunkSizes: [30, 25],
+    });
+    expect(forged.length).toBe(object.length);
+    serve(record, forged);
+    await openReplay(pair.privateKeyPem);
+
+    expect(
+      await screen.findByText(/does not match the Control Plane record/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/mismatch: content_digest/)).toBeInTheDocument();
+    expect(screen.getByText('NOT AUTHENTICATED')).toBeInTheDocument();
+    expect(screen.queryByText('admin')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('slider', { name: 'Seek recording' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('rejects an object whose hash-chain head differs from the record', async () => {
+    const { pair, object, record } = await sealed({
+      hashChainHead: `sha256:${'0'.repeat(64)}`,
+    });
+    serve(record, object);
+    await openReplay(pair.privateKeyPem);
+
+    expect(
+      await screen.findByText(/mismatch: hash_chain_head/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('admin')).not.toBeInTheDocument();
+  });
+
+  it('rejects a download cut short of the recorded size', async () => {
+    const { pair, object, record } = await sealed();
+    serve(record, object.subarray(0, object.length - 70));
+    await openReplay(pair.privateKeyPem);
+
+    expect(await screen.findByText(/mismatch: byte_len/)).toBeInTheDocument();
+    expect(screen.queryByText('admin')).not.toBeInTheDocument();
+  });
+
+  it('shows an object with no final frame as INCOMPLETE and not authenticated', async () => {
+    const pair = await generateCustomerKeypair();
+    const object = await sealRecording(pair.point, CAST, {
+      chunkSizes: [30, 25],
+      omitFinal: true,
+    });
+    // A record with no content digest, so nothing anchors the object.
+    serve({ ...BASE, status: 'failed' }, object);
+    await openReplay(pair.privateKeyPem);
+
+    expect(await screen.findByText('INCOMPLETE')).toBeInTheDocument();
+    expect(screen.getByText('NOT AUTHENTICATED')).toBeInTheDocument();
+    expect(screen.getByText('NO_ANCHOR')).toBeInTheDocument();
+    expect(screen.getByText(/missing_final/)).toBeInTheDocument();
+    expect(screen.queryByText('AUTHENTICATED')).not.toBeInTheDocument();
+  });
+
+  it('names an SLREC1 object as the pre-1.0 format', async () => {
+    const { pair, record } = await sealed();
+    const slrec1 = new TextEncoder().encode('SLREC1\x01\x00 pre-1.0 object');
+    serve({ ...record, contentDigest: undefined }, slrec1);
+    await openReplay(pair.privateKeyPem);
+
+    expect(
+      await screen.findByText(/SLREC1, the pre-1.0 recording format/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/tampered/)).not.toBeInTheDocument();
+  });
+
+  it('refuses a download URL that does not address the recorded version', async () => {
+    const { pair, object, record } = await sealed({ objectVersionId: 'v-7' });
+    serve(record, object);
+    await openReplay(pair.privateKeyPem);
+
+    expect(
+      await screen.findByText(/does not address the recorded object version/),
+    ).toBeInTheDocument();
+  });
+
   it('NEVER sends the private key to the platform and NEVER persists it', async () => {
-    const { spki, privateKeyPem } = await generateCustomerKeypair();
-    const object = await sealAsciicast(spki, CAST);
-    const secretMarker = privateKeyPem
+    const { pair, object, record } = await sealed();
+    const secretMarker = pair.privateKeyPem
       .replace(/-----[^-]+-----/g, '')
       .replace(/\s+/g, '')
       .slice(0, 40);
@@ -135,25 +277,9 @@ describe('recording replay (client-side decrypt)', () => {
       );
     };
     server.events.on('request:start', onStart);
-
-    server.use(
-      http.get(cp('/v1/recordings'), () =>
-        page([{ ...REC, sizeBytes: object.length }]),
-      ),
-      http.post(cp('/v1/recordings/:id/replay'), () =>
-        ok({ url: OBJ_URL, method: 'GET', expiresAt: '2030-01-01T00:00:00Z' }),
-      ),
-      http.get(OBJ_URL, () => HttpResponse.arrayBuffer(object.buffer)),
-    );
-
-    renderWithProviders(<RecordingsScreen />, {
-      authenticated: true,
-      permissions: ['recording:replay'],
-    });
-
-    await loadKeyIntoScreen(privateKeyPem);
-    fireEvent.click(await screen.findByRole('button', { name: 'Replay' }));
-    await screen.findByText('sftp: GET /etc/hosts (312 bytes)');
+    serve(record, object);
+    await openReplay(pair.privateKeyPem);
+    await screen.findByText(MARKER_LABEL);
 
     server.events.removeListener('request:start', onStart);
     const allBodies = await Promise.all(bodies);
@@ -179,106 +305,116 @@ describe('recording replay (client-side decrypt)', () => {
       expect(dump).not.toContain('PRIVATE KEY');
     }
   });
+});
 
-  it('exports the DECRYPTED asciicast bytes to a .cast download', async () => {
-    const { spki, privateKeyPem } = await generateCustomerKeypair();
-    const object = await sealAsciicast(spki, CAST);
-
-    server.use(
-      http.get(cp('/v1/recordings'), () =>
-        page([{ ...REC, sizeBytes: object.length }]),
-      ),
-      http.post(cp('/v1/recordings/:id/export'), () =>
-        ok({ url: OBJ_URL, method: 'GET', expiresAt: '2030-01-01T00:00:00Z' }),
-      ),
-      http.get(OBJ_URL, () => HttpResponse.arrayBuffer(object.buffer)),
-    );
-
-    const createUrl = vi.fn(() => 'blob:mock');
-    const revokeUrl = vi.fn();
-    Object.defineProperty(URL, 'createObjectURL', {
-      value: createUrl,
-      configurable: true,
-    });
-    Object.defineProperty(URL, 'revokeObjectURL', {
-      value: revokeUrl,
-      configurable: true,
-    });
-    let downloadName = '';
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      downloadName = this.download;
-    });
-
-    renderWithProviders(<RecordingsScreen />, {
-      authenticated: true,
-      permissions: ['recording:export'],
-    });
-
-    await loadKeyIntoScreen(privateKeyPem);
-    fireEvent.click(await screen.findByRole('button', { name: 'Export' }));
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Download .cast' }),
-    );
-
-    await screen.findByText(new RegExp(`Downloaded ${REC.id}`));
-    expect(createUrl).toHaveBeenCalledTimes(1);
-    expect(downloadName).toBe(`${REC.id}.cast`);
+describe('recording export', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
-  it('FAILS CLOSED on a size mismatch — tail-truncation guard', async () => {
-    const { spki, privateKeyPem } = await generateCustomerKeypair();
-    const object = await sealAsciicast(spki, CAST);
+  it('downloads an authenticated recording as .cast', async () => {
+    const { pair, object, record } = await sealed();
+    serve(record, object);
+    const downloads = captureDownloads();
+    await openExport(pair.privateKeyPem);
 
-    server.use(
-      // CP reports the true sealed size; the object store returns a body with a
-      // dropped trailing byte (a frame SLREC1 alone would decrypt cleanly).
-      http.get(cp('/v1/recordings'), () =>
-        page([{ ...REC, sizeBytes: object.length }]),
-      ),
-      http.post(cp('/v1/recordings/:id/replay'), () =>
-        ok({ url: OBJ_URL, method: 'GET', expiresAt: '2030-01-01T00:00:00Z' }),
-      ),
-      http.get(OBJ_URL, () =>
-        HttpResponse.arrayBuffer(object.slice(0, object.length - 1).buffer),
-      ),
-    );
+    await screen.findByText(new RegExp(`Downloaded ${REC_ID}`));
+    expect(downloads.names).toEqual([`${REC_ID}.cast`]);
+    expect(screen.getByText('AUTHENTICATED')).toBeInTheDocument();
+  });
 
-    renderWithProviders(<RecordingsScreen />, {
-      authenticated: true,
-      permissions: ['recording:replay'],
+  it('downloads nothing when the content digest differs from the record', async () => {
+    const { pair, record } = await sealed();
+    const forged = await sealRecording(pair.point, CAST, {
+      chunkSizes: [30, 25],
     });
-
-    await loadKeyIntoScreen(privateKeyPem);
-    fireEvent.click(await screen.findByRole('button', { name: 'Replay' }));
+    serve(record, forged);
+    const downloads = captureDownloads();
+    await openExport(pair.privateKeyPem);
 
     expect(
-      await screen.findByText(/Recording integrity check failed/i),
+      await screen.findByText(/mismatch: content_digest/),
     ).toBeInTheDocument();
-    expect(screen.queryByText('admin')).not.toBeInTheDocument();
+    expect(downloads.names).toEqual([]);
+    expect(
+      screen.queryByRole('button', { name: /^Download as / }),
+    ).not.toBeInTheDocument();
   });
 
-  it('loadExportBytes returns the exact decrypted asciicast bytes', async () => {
-    const { spki, privateKeyPem } = await generateCustomerKeypair();
-    const object = await sealAsciicast(spki, CAST, [10, 10, 40]);
+  it('downloads nothing when the hash-chain head differs from the record', async () => {
+    const { pair, object, record } = await sealed({
+      hashChainHead: `sha256:${'0'.repeat(64)}`,
+    });
+    serve(record, object);
+    const downloads = captureDownloads();
+    await openExport(pair.privateKeyPem);
 
-    server.use(
-      http.post(cp('/v1/recordings/:id/export'), () =>
-        ok({ url: OBJ_URL, method: 'GET', expiresAt: '2030-01-01T00:00:00Z' }),
-      ),
-      http.get(OBJ_URL, () => HttpResponse.arrayBuffer(object.buffer)),
+    expect(
+      await screen.findByText(/mismatch: hash_chain_head/),
+    ).toBeInTheDocument();
+    expect(downloads.names).toEqual([]);
+  });
+
+  it('hands over an unauthenticated read only on request, named as such', async () => {
+    const { pair, object, record } = await sealed();
+    serve({ ...record, contentDigest: undefined }, object);
+    const downloads = captureDownloads();
+    await openExport(pair.privateKeyPem);
+
+    expect(await screen.findByText('NO_ANCHOR')).toBeInTheDocument();
+    expect(downloads.names).toEqual([]);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: `Download as ${REC_ID}.NOT-AUTHENTICATED.cast`,
+      }),
     );
+    expect(downloads.names).toEqual([`${REC_ID}.NOT-AUTHENTICATED.cast`]);
+  });
 
-    const key = await importCustomerPrivateKey(privateKeyPem);
-    const bytes = await loadExportBytes(REC.id, key);
-    expect(new TextDecoder().decode(bytes)).toBe(CAST);
+  it('labels an authenticated TRUNCATED recording in the file name', async () => {
+    const pair = await generateCustomerKeypair();
+    const object = await sealRecording(pair.point, CAST, {
+      status: 'truncated',
+    });
+    serve(
+      {
+        ...BASE,
+        ...(await anchorFor(object, CAST, pair.point, 'truncated')),
+      },
+      object,
+    );
+    const downloads = captureDownloads();
+    await openExport(pair.privateKeyPem);
+
+    await screen.findByText(new RegExp(`Downloaded ${REC_ID}`));
+    expect(downloads.names).toEqual([`${REC_ID}.TRUNCATED.cast`]);
+  });
+
+  it('loadExportBytes returns exactly the decrypted asciicast', async () => {
+    const { pair, object, record } = await sealed();
+    serve(record, object);
+    const key = await importCustomerKey(pair.privateKeyPem);
+    const r = await loadExportBytes(REC_ID, [key]);
+    expect(new TextDecoder().decode(r.bytes)).toBe(CAST);
+    expect(r.result.authenticated).toBe(true);
+  });
+
+  it('loadExportBytes rejects a forged object as a RecordingRejectedError', async () => {
+    const { pair, record } = await sealed();
+    serve(
+      record,
+      await sealRecording(pair.point, CAST, { chunkSizes: [30, 25] }),
+    );
+    const key = await importCustomerKey(pair.privateKeyPem);
+    await expect(loadExportBytes(REC_ID, [key])).rejects.toBeInstanceOf(
+      RecordingRejectedError,
+    );
   });
 
   it('FAILS CLOSED with a bounded timeout when the object store hangs', async () => {
-    const { privateKeyPem } = await generateCustomerKeypair();
-
+    const { pair, record } = await sealed();
     server.use(
+      http.get(cp('/v1/recordings/:id'), () => ok(record)),
       http.post(cp('/v1/recordings/:id/export'), () =>
         ok({ url: OBJ_URL, method: 'GET', expiresAt: '2030-01-01T00:00:00Z' }),
       ),
@@ -287,10 +423,34 @@ describe('recording replay (client-side decrypt)', () => {
         return HttpResponse.arrayBuffer(new ArrayBuffer(0));
       }),
     );
-
-    const key = await importCustomerPrivateKey(privateKeyPem);
+    const key = await importCustomerKey(pair.privateKeyPem);
     await expect(
-      loadExportBytes(REC.id, key, undefined, { timeoutMs: 20 }),
+      loadExportBytes(REC_ID, [key], { timeoutMs: 20 }),
     ).rejects.toThrow(/timed out/i);
+  });
+});
+
+describe('payload decoding for the player', () => {
+  const enc = (t: string) => new TextEncoder().encode(t);
+
+  it('plays a payload that is not valid UTF-8 but says it does not conform', () => {
+    const bad = new Uint8Array([
+      ...enc(CAST.split('\n')[0] ?? ''),
+      0x0a,
+      0xff,
+      0x0a,
+    ]);
+    const cast = decodePayload(bad);
+    expect(cast.problems[0]).toMatch(/not valid UTF-8/);
+  });
+
+  it('reports a byte-order mark', () => {
+    const cast = decodePayload(
+      new Uint8Array([0xef, 0xbb, 0xbf, ...enc(CAST)]),
+    );
+    expect(cast.problems).toEqual([
+      'the payload starts with a byte-order mark',
+    ]);
+    expect(cast.events).toHaveLength(4);
   });
 });

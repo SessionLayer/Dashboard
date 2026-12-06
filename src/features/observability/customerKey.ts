@@ -1,6 +1,10 @@
 import { useCallback, useState } from 'react';
 
-import { importCustomerPrivateKey, SlrecError } from '../../crypto/slrec';
+import {
+  CustomerKeyError,
+  importCustomerKey,
+  type CustomerKey,
+} from '../../crypto/slrec';
 
 /**
  * Read a picked file to bytes with `FileReader` (jsdom's `File` has no
@@ -22,7 +26,7 @@ function readFileBytes(file: File): Promise<Uint8Array> {
 }
 
 export interface CustomerKeyState {
-  key: CryptoKey | undefined;
+  key: CustomerKey | undefined;
   keyName: string | undefined;
   keyError: string | undefined;
   importing: boolean;
@@ -34,10 +38,10 @@ export interface CustomerKeyState {
  * Holds the customer's recording decryption key in component state ONLY. The key
  * is imported non-extractable, never serialized, never sent to the Control Plane
  * or object store, and never written to storage. It vanishes when the screen
- * unmounts.
+ * unmounts. Its key ID (`kid`) is what selects it for a recording.
  */
 export function useCustomerKey(): CustomerKeyState {
-  const [key, setKey] = useState<CryptoKey | undefined>();
+  const [key, setKey] = useState<CustomerKey | undefined>();
   const [keyName, setKeyName] = useState<string | undefined>();
   const [keyError, setKeyError] = useState<string | undefined>();
   const [importing, setImporting] = useState(false);
@@ -49,15 +53,15 @@ export function useCustomerKey(): CustomerKeyState {
       const bytes = await readFileBytes(file);
       const text = new TextDecoder().decode(bytes);
       const imported = text.includes('-----BEGIN')
-        ? await importCustomerPrivateKey(text)
-        : await importCustomerPrivateKey(bytes);
+        ? await importCustomerKey(text)
+        : await importCustomerKey(bytes);
       setKey(imported);
       setKeyName(file.name);
     } catch (e) {
       setKey(undefined);
       setKeyName(undefined);
       setKeyError(
-        e instanceof SlrecError
+        e instanceof CustomerKeyError
           ? e.message
           : 'That file is not a usable PKCS#8 P-256 private key.',
       );

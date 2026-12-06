@@ -115,7 +115,7 @@ export function RecordingsScreen() {
     <div className="screen">
       <PageHeader
         title="Recordings"
-        description="Session recordings are stored customer-key encrypted; the platform cannot decrypt them. Replay and export decrypt in your browser."
+        description="Session recordings are stored customer-key encrypted; the platform cannot decrypt them. Replay and export decrypt in your browser and check each object against the Control Plane's record of it."
       />
 
       <KeyInput keyState={keyState} />

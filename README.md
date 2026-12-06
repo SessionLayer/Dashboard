@@ -9,7 +9,9 @@ sessions, JIT approvals, locks, join tokens, service accounts, break-glass,
 session-limit policies, audit search, and recording replay/export. Admins sign
 in with OIDC (auth-code + PKCE); the bearer token lives in memory only.
 Recording replay decrypts client-side with WebCrypto, so the customer key
-never leaves the browser and the platform never sees it.
+never leaves the browser and the platform never sees it. Each recording object
+(SLREC2, `recording/slrec-v2.md`) is checked against the Control Plane's record
+of it, and the player says whether it is authenticated.
 
 ## Build and test
 

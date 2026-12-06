@@ -5,15 +5,17 @@ import {
   EXPECTED_MARKER,
   EXPECTED_OUTPUT,
   KEY_PEM,
+  RECORD,
+  RECORDING_ID,
   SEALED_B64,
-  SEALED_SIZE,
+  SESSION_ID,
 } from './replayFixture';
 
 const APP_ORIGIN = 'http://localhost:4173';
 const CP_ORIGIN = 'http://localhost:8080'; // playwright.config VITE_CP_BASE_URL
 const IDP_ORIGIN = 'https://idp.example.test'; // playwright.config VITE_OIDC_ISSUER
 const OBJECT_STORE_ORIGIN = 'https://objects.example.test';
-const OBJECT_URL = `${OBJECT_STORE_ORIGIN}/rec`;
+const OBJECT_URL = `${OBJECT_STORE_ORIGIN}/rec?versionId=${RECORD.objectVersionId}`;
 
 const STRICT_CSP = [
   "default-src 'self'",
@@ -130,7 +132,7 @@ test('the app loads and authenticates under the strict production CSP with zero 
   expect(await readViolations(page)).toEqual([]);
 });
 
-test('a recording replays (object-store fetch + WebCrypto decrypt + terminal render) under the strict CSP with zero violations', async ({
+test('a recording replays (object-store fetch + WebCrypto read and verification + terminal render) under the strict CSP with zero violations', async ({
   page,
 }) => {
   await captureViolations(page);
@@ -138,14 +140,14 @@ test('a recording replays (object-store fetch + WebCrypto decrypt + terminal ren
   await stubMeta(page);
 
   const recording = {
-    id: '11111111-1111-1111-1111-111111111111',
-    sessionId: '22222222-2222-2222-2222-222222222222',
+    id: RECORDING_ID,
+    sessionId: SESSION_ID,
     identity: 'alice',
     nodeId: '33333333-3333-3333-3333-333333333333',
     format: 'asciicast-v2',
     status: 'finalized',
     wormMode: 'governance',
-    sizeBytes: SEALED_SIZE,
+    ...RECORD,
     legalHold: false,
     retentionUntil: '2027-01-01T00:00:00Z',
     startedAt: '2026-07-01T00:00:00Z',
@@ -155,6 +157,10 @@ test('a recording replays (object-store fetch + WebCrypto decrypt + terminal ren
   await page.route('**/v1/recordings', (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     return route.fulfill({ json: { items: [recording] }, headers: CORS });
+  });
+  await page.route(`**/v1/recordings/${RECORDING_ID}`, (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    return route.fulfill({ json: recording, headers: CORS });
   });
   await page.route('**/v1/recordings/*/replay', (route) =>
     route.fulfill({
@@ -166,11 +172,13 @@ test('a recording replays (object-store fetch + WebCrypto decrypt + terminal ren
       headers: CORS,
     }),
   );
-  await page.route(OBJECT_URL, (route) =>
-    route.fulfill({
-      body: Buffer.from(SEALED_B64, 'base64'),
-      headers: { ...CORS, 'content-type': 'application/octet-stream' },
-    }),
+  await page.route(
+    (url) => url.origin === OBJECT_STORE_ORIGIN && url.pathname === '/rec',
+    (route) =>
+      route.fulfill({
+        body: Buffer.from(SEALED_B64, 'base64'),
+        headers: { ...CORS, 'content-type': 'application/octet-stream' },
+      }),
   );
 
   await signIn(page);
@@ -184,6 +192,7 @@ test('a recording replays (object-store fetch + WebCrypto decrypt + terminal ren
   await page.getByRole('button', { name: 'Replay' }).click();
 
   await expect(page.getByText(EXPECTED_MARKER)).toBeVisible();
+  await expect(page.getByText('AUTHENTICATED', { exact: true })).toBeVisible();
   await page
     .getByRole('slider', { name: 'Seek recording' })
     .evaluate((el, v) => {
