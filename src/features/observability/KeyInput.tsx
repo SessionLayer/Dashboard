@@ -42,6 +42,9 @@ export function KeyInput({ keyState }: { keyState: CustomerKeyState }) {
       ) : (
         <div className="key-loaded">
           <span className="key-name">{keyName}</span>
+          <span className="muted">
+            Key ID <code className="mono">{key.kidHex}</code>
+          </span>
           <Button size="sm" variant="ghost" onClick={clear}>
             Clear key
           </Button>

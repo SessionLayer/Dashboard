@@ -234,3 +234,43 @@
     scroll-behavior: auto;
   }
 }
+
+.recording-verdict {
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.recording-verdict p {
+  margin: 0;
+}
+.recording-verdict-pass {
+  border-left-color: var(--pass);
+}
+.recording-verdict-warn {
+  border-left-color: var(--warn);
+}
+.recording-verdict-fail {
+  border-left-color: var(--fail);
+}
+.recording-verdict-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.recording-verdict-headline {
+  font-weight: 600;
+}
+.payload-problems {
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+}
+.payload-problems ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}

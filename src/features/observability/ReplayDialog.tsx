@@ -2,34 +2,34 @@ import { useEffect, useState } from 'react';
 
 import { Dialog, LoadingState, ProblemAlert } from '../../ui';
 import { ProblemError } from '../../api/problem';
-import { AsciicastError, type Asciicast } from '../../crypto/asciicast';
-import { SlrecError } from '../../crypto/slrec';
+import type { Asciicast } from '../../crypto/asciicast';
 import type { RecordingResource } from '../../api/types';
 import type { CustomerKeyState } from './customerKey';
 import { KeyInput } from './KeyInput';
-import { loadReplayCast } from './replay';
+import { loadReplayCast, RecordingRejectedError } from './replay';
 import { ReplayPlayer } from './ReplayPlayer';
+import { RecordingVerdict } from './RecordingVerdict';
+import { verdictOf, type Verdict } from './verdict';
 
-function DecryptError({ error }: { error: unknown }) {
+function ReplayError({
+  error,
+  loadedKid,
+}: {
+  error: unknown;
+  loadedKid: string | undefined;
+}) {
   if (error instanceof ProblemError) return <ProblemAlert error={error} />;
-
-  let message: string;
-  if (error instanceof SlrecError) {
-    message =
-      error.code === 'decrypt-failed'
-        ? 'Wrong key or corrupt recording — this key cannot decrypt this object.'
-        : error.message;
-  } else if (error instanceof AsciicastError) {
-    message = 'The recording decrypted but is not a valid asciicast stream.';
-  } else if (error instanceof Error) {
-    message = error.message;
-  } else {
-    message = 'The recording could not be replayed.';
+  if (error instanceof RecordingRejectedError) {
+    return <RecordingVerdict verdict={verdictOf(error.verified, loadedKid)} />;
   }
   return (
     <div className="state state-error" role="alert">
       <p className="state-title error">Replay failed</p>
-      <p className="muted">{message}</p>
+      <p className="muted">
+        {error instanceof Error
+          ? error.message
+          : 'The recording could not be replayed.'}
+      </p>
     </div>
   );
 }
@@ -44,7 +44,9 @@ export function ReplayDialog({
   onClose: () => void;
 }) {
   const { key } = keyState;
-  const [cast, setCast] = useState<Asciicast | undefined>();
+  const [loaded, setLoaded] = useState<
+    { cast: Asciicast; verdict: Verdict } | undefined
+  >();
   const [error, setError] = useState<unknown>();
   const [loading, setLoading] = useState(false);
 
@@ -57,11 +59,11 @@ export function ReplayDialog({
     const run = async () => {
       setLoading(true);
       setError(undefined);
-      setCast(undefined);
+      setLoaded(undefined);
       try {
-        const c = await loadReplayCast(recording.id, key, recording.sizeBytes);
+        const r = await loadReplayCast(recording.id, [key]);
         if (!cancelled) {
-          setCast(c);
+          setLoaded({ cast: r.cast, verdict: verdictOf(r, key.kidHex) });
           setLoading(false);
         }
       } catch (e) {
@@ -91,9 +93,29 @@ export function ReplayDialog({
           </p>
         ) : (
           <>
-            {loading && <LoadingState label="Decrypting recording…" />}
-            {error !== undefined && <DecryptError error={error} />}
-            {cast !== undefined && <ReplayPlayer cast={cast} />}
+            {loading && <LoadingState label="Decrypting and verifying…" />}
+            {error !== undefined && (
+              <ReplayError error={error} loadedKid={key.kidHex} />
+            )}
+            {loaded !== undefined && (
+              <>
+                <RecordingVerdict verdict={loaded.verdict} />
+                {loaded.cast.problems.length > 0 && (
+                  <div className="payload-problems" role="note">
+                    <p className="state-title">
+                      The payload does not conform to the recording format; the
+                      records around these play as recorded:
+                    </p>
+                    <ul>
+                      {loaded.cast.problems.map((p) => (
+                        <li key={p}>{p}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <ReplayPlayer cast={loaded.cast} />
+              </>
+            )}
           </>
         )}
       </div>

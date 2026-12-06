@@ -2,21 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Button, Dialog, LoadingState } from '../../ui';
 import { ProblemError } from '../../api/problem';
-import { SlrecError } from '../../crypto/slrec';
 import type { RecordingResource } from '../../api/types';
 import type { CustomerKeyState } from './customerKey';
 import { KeyInput } from './KeyInput';
-import { downloadBytes, loadExportBytes } from './replay';
+import {
+  downloadBytes,
+  loadExportBytes,
+  RecordingRejectedError,
+} from './replay';
+import { RecordingVerdict } from './RecordingVerdict';
+import { verdictOf, type Verdict } from './verdict';
 
 function exportErrorMessage(error: unknown): string {
   if (error instanceof ProblemError) return error.message;
-  if (error instanceof SlrecError) {
-    return error.code === 'decrypt-failed'
-      ? 'Wrong key or corrupt recording — this key cannot decrypt this object.'
-      : error.message;
-  }
   if (error instanceof Error) return error.message;
   return 'The recording could not be exported.';
+}
+
+/** A read that is not a complete, authenticated recording, held for a second click. */
+interface Held {
+  bytes: Uint8Array;
+  name: string;
 }
 
 export function ExportDialog({
@@ -31,7 +37,12 @@ export function ExportDialog({
   const { key } = keyState;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [done, setDone] = useState(false);
+  const [verdict, setVerdict] = useState<Verdict | undefined>();
+  const [done, setDone] = useState<string | undefined>();
+  // A read that may be shown but is not a complete, authenticated recording
+  // is only downloaded on a second, explicit request, under a name that says
+  // what it is (INCOMPLETE, NOT-AUTHENTICATED).
+  const [held, setHeld] = useState<Held | undefined>();
 
   const cancelled = useRef(false);
   useEffect(() => {
@@ -41,19 +52,47 @@ export function ExportDialog({
     };
   }, []);
 
+  const save = (bytes: Uint8Array, filename: string) => {
+    downloadBytes(bytes, filename);
+    setDone(filename);
+  };
+
   const run = () => {
     if (key === undefined) return;
     setBusy(true);
     setError(undefined);
-    setDone(false);
-    void loadExportBytes(recording.id, key, recording.sizeBytes)
-      .then((bytes) => {
+    setVerdict(undefined);
+    setHeld(undefined);
+    setDone(undefined);
+    void loadExportBytes(recording.id, [key])
+      .then((r) => {
         if (cancelled.current) return;
-        downloadBytes(bytes, `${recording.id}.cast`);
-        setDone(true);
+        const v = verdictOf(r, key.kidHex);
+        setVerdict(v);
+        const { authenticated, structure } = r.result;
+        if (authenticated && structure.kind === 'complete') {
+          save(r.bytes, `${recording.id}.cast`);
+        } else if (authenticated && structure.kind === 'truncated') {
+          save(r.bytes, `${recording.id}.TRUNCATED.cast`);
+        } else {
+          const name = [
+            recording.id,
+            structure.kind === 'incomplete' ? 'INCOMPLETE' : undefined,
+            authenticated ? undefined : 'NOT-AUTHENTICATED',
+            'cast',
+          ]
+            .filter((part) => part !== undefined)
+            .join('.');
+          setHeld({ bytes: r.bytes, name });
+        }
       })
       .catch((e: unknown) => {
-        if (!cancelled.current) setError(e);
+        if (cancelled.current) return;
+        if (e instanceof RecordingRejectedError) {
+          setVerdict(verdictOf(e.verified, key.kidHex));
+        } else {
+          setError(e);
+        }
       })
       .finally(() => {
         if (!cancelled.current) setBusy(false);
@@ -70,6 +109,17 @@ export function ExportDialog({
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Close
           </Button>
+          {held !== undefined && (
+            <Button
+              variant="danger"
+              onClick={() => {
+                save(held.bytes, held.name);
+                setHeld(undefined);
+              }}
+            >
+              Download as {held.name}
+            </Button>
+          )}
           <Button
             variant="primary"
             onClick={run}
@@ -84,12 +134,14 @@ export function ExportDialog({
         <KeyInput keyState={keyState} />
         <p className="muted">
           Exports the decrypted asciicast to your machine as{' '}
-          <code>{recording.id}.cast</code>. Decryption happens in this browser;
-          the key is never uploaded.
+          <code>{recording.id}.cast</code> once it is authenticated against the
+          Control Plane record. Decryption happens in this browser; the key is
+          never uploaded.
         </p>
-        {busy && <LoadingState label="Decrypting recording…" />}
-        {done && !busy && error === undefined && (
-          <p className="export-done">Downloaded {recording.id}.cast</p>
+        {busy && <LoadingState label="Decrypting and verifying…" />}
+        {verdict !== undefined && <RecordingVerdict verdict={verdict} />}
+        {done !== undefined && !busy && (
+          <p className="export-done">Downloaded {done}</p>
         )}
         {error !== undefined && (
           <div className="state state-error" role="alert">
