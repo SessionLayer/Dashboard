@@ -6,6 +6,10 @@ name: CI
 on:
   push:
   pull_request:
+  # Nightly run against the default branch, so an advisory published against an
+  # unchanged lockfile fails the gate here rather than on the next unrelated PR.
+  schedule:
+    - cron: '17 3 * * *'
 
 permissions:
   contents: read
