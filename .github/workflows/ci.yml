@@ -5,6 +5,7 @@ name: CI
 # matrix, or auto-merge will hang waiting for a check that never reports.
 on:
   push:
+    branches: [main]
   pull_request:
   # Nightly run against the default branch, so an advisory published against an
   # unchanged lockfile fails the gate here rather than on the next unrelated PR.
@@ -16,7 +17,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   gate:
