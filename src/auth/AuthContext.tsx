@@ -66,7 +66,7 @@ export function AuthProvider({
   const login = useCallback(async () => {
     if (!isOidcConfigured(config)) {
       throw new Error(
-        'OIDC is not configured (set VITE_OIDC_ISSUER / endpoints).',
+        'OIDC is not configured: set SL_OIDC_ISSUER (or SL_OIDC_AUTHORIZE_ENDPOINT and SL_OIDC_TOKEN_ENDPOINT) in the Dashboard container.',
       );
     }
     const transient = createTransient();

@@ -59,7 +59,9 @@ describe('AuthContext RBAC-aware affordances', () => {
       wrapper: wrapper(unconfigured),
     });
     expect(result.current.configured).toBe(false);
-    await expect(result.current.login()).rejects.toThrow(/not configured/i);
+    await expect(result.current.login()).rejects.toThrow(
+      /not configured: set SL_OIDC_ISSUER/i,
+    );
   });
 
   it('accepts a callback whose ID-token nonce matches', async () => {
