@@ -9,13 +9,17 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['second', 1000],
 ];
 
+// Built once, when the module loads: constructing an Intl formatter costs
+// tens of milliseconds the first time and tens of microseconds after that,
+// and a table used to construct one per timestamp on every render.
+const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+
 function relative(from: number, now: number): string {
   const diff = from - now;
   const abs = Math.abs(diff);
-  const fmt = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
   for (const [unit, ms] of UNITS) {
     if (abs >= ms || unit === 'second') {
-      return fmt.format(Math.round(diff / ms), unit);
+      return formatter.format(Math.round(diff / ms), unit);
     }
   }
   return 'just now';
