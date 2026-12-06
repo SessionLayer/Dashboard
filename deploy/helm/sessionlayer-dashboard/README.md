@@ -26,6 +26,12 @@ so this is the whole of pointing it at a deployment, and `helm upgrade --set
 endpoints.cpBaseUrl=...` repoints it without a rebuild. `<the digest you
 verified>` is what `cosign verify` reported for the image.
 
+Each release publishes the chart, signed, to
+`oci://ghcr.io/sessionlayer/charts/sessionlayer-dashboard`. Its version is the
+Dashboard version without the `v`, and its `appVersion` is the image tag. To
+install a release without a checkout, replace the chart path above with
+`oci://ghcr.io/sessionlayer/charts/sessionlayer-dashboard --version 1.0.0`.
+
 `endpoints.cpBaseUrl` has no default, and rendering refuses without it:
 
 ```text
