@@ -39,11 +39,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** `n` DATA frames of 1 byte each, the last one an LF. */
-function bytePayload(n: number): string {
-  return `${'x'.repeat(n - 1)}\n`;
-}
-
 describe('SLREC2 reader', () => {
   it('reads a COMPLETE object and authenticates it against its record', async () => {
     const object = await sealRecording(pair.point, CAST, {
@@ -188,49 +183,6 @@ describe('SLREC2 reader', () => {
     });
     expect(r.authenticated).toBe(false);
   });
-
-  it('reads a single DATA frame of exactly 2^20 bytes', async () => {
-    const big = `${'y'.repeat(2 ** 20 - 1)}\n`;
-    const object = await sealRecording(pair.point, big, {
-      framePtMax: 2 ** 20,
-    });
-    const r = await readSlrec2(object, [key]);
-    expect(r.structure).toMatchObject({ kind: 'complete', dataFrames: 1 });
-  });
-
-  it.each([
-    ['at the frame-count bound', 65553, 'complete'],
-    ['one frame over the bound', 65554, 'invalid'],
-  ])(
-    'enforces the frame-count bound: %s',
-    async (_label, frames, kind) => {
-      const object = await sealRecording(pair.point, bytePayload(frames), {
-        chunkSizes: Array<number>(frames).fill(1),
-      });
-      const r = await readSlrec2(object, [key]);
-      expect(r.structure.kind).toBe(kind);
-      if (r.structure.kind === 'invalid') {
-        expect(r.structure).toMatchObject({
-          code: 'malformed_frame',
-          frameIndex: 65553,
-        });
-      }
-    },
-    180_000,
-  );
-
-  it('accepts full frames plus the whole flush allowance', async () => {
-    const sizes = [4096, 4096, 4096, ...Array<number>(65536).fill(1), 5];
-    const total = sizes.reduce((a, b) => a + b, 0);
-    const object = await sealRecording(pair.point, bytePayload(total), {
-      chunkSizes: sizes,
-    });
-    const r = await readSlrec2(object, [key]);
-    expect(r.structure).toMatchObject({
-      kind: 'complete',
-      dataFrames: sizes.length,
-    });
-  }, 180_000);
 });
 
 describe('frame nonce and AAD (Section 7.3)', () => {

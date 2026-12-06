@@ -218,7 +218,18 @@ export interface paths {
          *     audited.
          */
         post: operations["createPin"];
-        delete?: never;
+        /**
+         * Revoke every pin of one identity (admin / offboarding).
+         * @description Revokes every live pin of `identity` in one call: offboarding is an
+         *     admin revoke-by-identity, and a pin authenticates on its own, so a
+         *     person's access is not withdrawn until all of their pins are. The
+         *     identity is matched in the form the Control Plane names principals in
+         *     (an email address is compared ignoring case and Unicode composition).
+         *     Idempotent: an identity with no live pin revokes nothing and still
+         *     answers 200. A Lock is the immediate stop; this removes the standing
+         *     shortcut. Platform-RBAC gated (`user:manage`) + audited (`pin.revoke`).
+         */
+        delete: operations["revokePinsForIdentity"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2443,6 +2454,16 @@ export interface components {
         PinList: {
             pins: components["schemas"]["PinResource"][];
         };
+        /** Pin Revocation */
+        PinRevocation: {
+            /** @description The identity as the Control Plane names it. */
+            identity: string;
+            /**
+             * Format: int64
+             * @description How many live pins this call revoked.
+             */
+            revokedCount: number;
+        };
         /** Issue Service-Account Credential Request */
         IssueServiceAccountCredentialRequest: {
             /** @enum {string} */
@@ -4376,6 +4397,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PinResource"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokePinsForIdentity: {
+        parameters: {
+            query: {
+                /** @description The identity whose live pins are revoked. */
+                identity: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The identity's live pins were revoked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinRevocation"];
                 };
             };
             400: components["responses"]["Problem"];
