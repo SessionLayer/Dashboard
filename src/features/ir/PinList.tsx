@@ -43,6 +43,15 @@ export function PinList() {
       cell: (r) => <span className="mono">{r.fingerprint}</span>,
     },
     { header: 'Identity', cell: (r) => r.identity },
+    {
+      header: 'Origin',
+      cell: (r) =>
+        r.origin === 'auto' ? (
+          <Badge tone="info">auto</Badge>
+        ) : (
+          <Badge tone="neutral">admin</Badge>
+        ),
+    },
     { header: 'Source CIDR', cell: (r) => r.sourceCidr ?? '—' },
     { header: 'Principals', cell: (r) => r.principals.join(', ') },
     { header: 'Expires', cell: (r) => <Time value={r.expiresAt} /> },

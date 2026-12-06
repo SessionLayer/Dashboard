@@ -14,6 +14,7 @@ function pin(overrides: Record<string, unknown> = {}) {
     identity: 'dev@corp.example',
     principals: ['deploy'],
     expiresAt: '2026-07-16T18:00:00Z',
+    origin: 'admin',
     ...overrides,
   };
 }
@@ -41,6 +42,37 @@ describe('PinList', () => {
       target: { value: 'dev@corp.example' },
     });
     expect(await screen.findByText('SHA256:abcdef')).toBeInTheDocument();
+  });
+
+  it('shows whether an admin or the Control Plane created each pin', async () => {
+    server.use(
+      http.get(cp('/v1/pins'), () =>
+        ok({
+          pins: [
+            pin(),
+            pin({
+              id: '018f0000-0000-7000-8000-0000000000d2',
+              fingerprint: 'SHA256:autopin',
+              origin: 'auto',
+              sourceCidr: '203.0.113.7/32',
+            }),
+          ],
+        }),
+      ),
+    );
+    renderWithProviders(<PinList />, {
+      authenticated: true,
+      permissions: [...MANAGE],
+    });
+    fireEvent.change(screen.getByLabelText('Identity', { exact: false }), {
+      target: { value: 'dev@corp.example' },
+    });
+    const auto = (await screen.findByText('SHA256:autopin')).closest('tr');
+    const admin = screen.getByText('SHA256:abcdef').closest('tr');
+    expect(auto).not.toBeNull();
+    expect(admin).not.toBeNull();
+    expect(within(auto as HTMLElement).getByText('auto')).toBeInTheDocument();
+    expect(within(admin as HTMLElement).getByText('admin')).toBeInTheDocument();
   });
 
   it('shows an empty state for an identity with no pins', async () => {
