@@ -26,6 +26,7 @@ import type {
   CaRotationState,
 } from '../../api/types';
 import { CaPublicKeyPanel } from './CaPublicKeyPanel';
+import { CaRotationPanel } from './CaRotationPanel';
 import { CrudList, MutationError, OriginBadge } from './common';
 import {
   useCas,
@@ -324,8 +325,9 @@ function RotateCaBody({
       }
     >
       <p>
-        Provisions a new key and promotes it to active; the current key becomes
-        outgoing and still verifies existing certificates until it expires.
+        Provisions a new key as incoming. It does not sign yet: the current key
+        stays active. Distribute the kind&apos;s trusted keys, then promote the
+        incoming CA under Rotation.
       </p>
       <SelectField
         label="Backend"
@@ -337,7 +339,7 @@ function RotateCaBody({
         ]}
         hint={
           keyServiceBackend && backend !== ''
-            ? `${BACKEND_HINT} Overriding this is how a CA is adopted onto ${resolvedBackend} — the previous key stays trusted as outgoing during the overlap window.`
+            ? `${BACKEND_HINT} Overriding this is how a CA is adopted onto ${resolvedBackend} — the new key arrives as incoming, and the current key keeps signing until you promote.`
             : BACKEND_HINT
         }
       />
@@ -435,6 +437,8 @@ export function CasScreen() {
           setDialog({ kind: 'detail', row });
         }}
       />
+
+      <CaRotationPanel />
 
       {canEnroll && <CaPublicKeyPanel />}
 
