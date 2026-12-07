@@ -46,11 +46,11 @@ const CA_BACKEND_OPTIONS = enumOptions<CaBackend>({
   local: 'local',
   aws_kms: 'aws_kms',
   azure_keyvault: 'azure_keyvault',
-  vault: 'vault — no signer in this build',
+  vault: 'vault',
 });
 
 const BACKEND_HINT =
-  'local, aws_kms and azure_keyvault have a signer; vault is an integration seam with no implementation of its own — picking it is accepted here but rejected by the server (422). A key service also has to be configured on the Control Plane, which this screen cannot see, so a backend offered here can still come back 422. All four stay listed because an existing CA, carried from an older deployment, may already be configured with one.';
+  'All four backends sign. A key service (aws_kms, azure_keyvault, or vault for a HashiCorp Vault or OpenBao SSH secrets engine) also has to be configured on the Control Plane, which this screen cannot see, so a backend offered here can still come back 422.';
 
 function looksLikeVersionedKeyVaultReference(ref: string): boolean {
   let url: URL;
@@ -74,6 +74,24 @@ function looksLikeVersionedKeyVaultReference(ref: string): boolean {
     return false;
   }
   return name !== '.' && name !== '..' && version !== '.' && version !== '..';
+}
+
+// The Control Plane's rule for a vault reference, `<mount>/roles/<role>`: the
+// role is the segment after the last `/roles/`, and every segment starts with a
+// letter, digit or `_`, then letters, digits, `_`, `.`, `@` or `-`.
+const VAULT_PATH_SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.@-]*$/;
+
+function looksLikeVaultSshReference(ref: string): boolean {
+  const split = ref.lastIndexOf('/roles/');
+  if (split <= 0) return false;
+  const mount = ref.slice(0, split);
+  const role = ref.slice(split + '/roles/'.length);
+  return (
+    mount.length <= 256 &&
+    mount.split('/').every((segment) => VAULT_PATH_SEGMENT.test(segment)) &&
+    role.length <= 128 &&
+    VAULT_PATH_SEGMENT.test(role)
+  );
 }
 
 function looksLikeKmsKeyArn(ref: string): boolean {
@@ -104,6 +122,14 @@ function keyReferenceError(
     }
     if (!looksLikeKmsKeyArn(trimmed)) {
       return 'Must be a KMS key ARN: arn:aws:kms:<region>:<account>:key/<key-id>.';
+    }
+  }
+  if (backend === 'vault') {
+    if (trimmed === '') {
+      return 'Required for vault: the SSH engine role, as <mount>/roles/<role>.';
+    }
+    if (!looksLikeVaultSshReference(trimmed)) {
+      return 'Must be an SSH engine role path: <mount>/roles/<role>, e.g. ssh-session/roles/session.';
     }
   }
   return undefined;
@@ -291,13 +317,17 @@ function RotateCaBody({
   const resolvedBackend = backend === '' ? row.backend : backend;
   const keyReferenceProblem = keyReferenceError(resolvedBackend, keyReference);
   const keyServiceBackend =
-    resolvedBackend === 'azure_keyvault' || resolvedBackend === 'aws_kms';
+    resolvedBackend === 'azure_keyvault' ||
+    resolvedBackend === 'aws_kms' ||
+    resolvedBackend === 'vault';
   const keyReferenceHint =
     resolvedBackend === 'azure_keyvault'
       ? 'Required for azure_keyvault: the versioned key the operator provisioned in the vault, e.g. https://<vault>.vault.azure.net/keys/<name>/<version>.'
       : resolvedBackend === 'aws_kms'
         ? 'Required for aws_kms: the ARN of the key the operator created in KMS, e.g. arn:aws:kms:us-east-1:123456789012:key/<key-id>.'
-        : 'Optional backend-provisioned handle; never private material.';
+        : resolvedBackend === 'vault'
+          ? 'Required for vault: the SSH secrets engine role the Control Plane signs with, as <mount>/roles/<role>, e.g. ssh-session/roles/session.'
+          : 'Optional backend-provisioned handle; never private material.';
 
   const confirm = () => {
     rotate.mutate(

@@ -94,7 +94,7 @@ describe('CasScreen', () => {
     expect(options).toEqual(['ecdsa-p256', 'ecdsa-p384', 'ecdsa-p521']);
   });
 
-  it('keeps all four backends listed, annotating the one with no signer', async () => {
+  it('lists all four backends, each a signer', async () => {
     server.use(http.get(cp('/v1/cas'), () => page([ca()])));
     renderWithProviders(<CasScreen />, {
       authenticated: true,
@@ -107,12 +107,7 @@ describe('CasScreen', () => {
         .getByRole('combobox', { name: 'Backend' })
         .querySelectorAll('option'),
     ).map((o) => o.textContent);
-    expect(labels).toEqual([
-      'local',
-      'aws_kms',
-      'azure_keyvault',
-      'vault — no signer in this build',
-    ]);
+    expect(labels).toEqual(['local', 'aws_kms', 'azure_keyvault', 'vault']);
   });
 
   it('creates a CA and never offers a private-key field', async () => {
@@ -398,6 +393,81 @@ describe('CasScreen', () => {
       expect(body?.backend).toBe('aws_kms');
     });
     expect(body?.keyReference).toBe(arn);
+  });
+
+  it.each([
+    ['ssh-session/roles/session', true],
+    ['teams/a.b/ssh@x/roles/session_ca', true],
+    ['', false],
+    ['ssh-session/session', false],
+    ['/roles/session', false],
+    ['ssh-session/roles/', false],
+    ['ssh-session/roles/a/b', false],
+    ['../roles/session', false],
+    ['ssh-session//roles/session', false],
+  ] as const)(
+    'accepts %j as a vault role path: %s',
+    async (reference, accepted) => {
+      server.use(http.get(cp('/v1/cas'), () => page([ca()])));
+      renderWithProviders(<CasScreen />, {
+        authenticated: true,
+        permissions: [...MANAGE],
+      });
+      await screen.findByText('user-ca');
+      fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.change(
+        within(dialog).getByRole('combobox', { name: 'Backend' }),
+        { target: { value: 'vault' } },
+      );
+      fireEvent.change(
+        within(dialog).getByRole('textbox', {
+          name: 'Incoming key reference',
+        }),
+        { target: { value: reference } },
+      );
+      const rotateButton = within(dialog).getByRole('button', {
+        name: 'Rotate',
+      });
+      if (accepted) {
+        expect(rotateButton).toBeEnabled();
+      } else {
+        expect(rotateButton).toBeDisabled();
+      }
+    },
+  );
+
+  it('rotates onto vault with an SSH engine role path', async () => {
+    let body: Record<string, unknown> | undefined;
+    server.use(
+      http.get(cp('/v1/cas'), () => page([ca()])),
+      http.post(cp('/v1/cas/:caId/rotate'), async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(ca());
+      }),
+    );
+    renderWithProviders(<CasScreen />, {
+      authenticated: true,
+      permissions: [...MANAGE],
+    });
+    await screen.findByText('user-ca');
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(
+      within(dialog).getByRole('combobox', { name: 'Backend' }),
+      { target: { value: 'vault' } },
+    );
+    fireEvent.change(
+      within(dialog).getByRole('textbox', {
+        name: 'Incoming key reference',
+      }),
+      { target: { value: 'ssh-session/roles/session' } },
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rotate' }));
+    await waitFor(() => {
+      expect(body?.backend).toBe('vault');
+    });
+    expect(body?.keyReference).toBe('ssh-session/roles/session');
   });
 
   it('refuses a KMS alias ARN by name, not as a generic shape error', async () => {
