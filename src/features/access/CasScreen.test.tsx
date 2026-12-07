@@ -107,12 +107,7 @@ describe('CasScreen', () => {
         .getByRole('combobox', { name: 'Backend' })
         .querySelectorAll('option'),
     ).map((o) => o.textContent);
-    expect(labels).toEqual([
-      'local',
-      'aws_kms',
-      'azure_keyvault',
-      'vault',
-    ]);
+    expect(labels).toEqual(['local', 'aws_kms', 'azure_keyvault', 'vault']);
   });
 
   it('creates a CA and never offers a private-key field', async () => {
