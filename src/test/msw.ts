@@ -17,9 +17,14 @@ export function page(items: unknown[], nextCursor?: string) {
   return HttpResponse.json(body as JsonBody);
 }
 
-export function problem(status: number, title: string, detail?: string) {
+export function problem(
+  status: number,
+  title: string,
+  detail?: string,
+  extensions?: Record<string, unknown>,
+) {
   return HttpResponse.json(
-    { type: 'about:blank', title, status, detail } as JsonBody,
+    { type: 'about:blank', title, status, detail, ...extensions } as JsonBody,
     { status, headers: { 'Content-Type': 'application/problem+json' } },
   );
 }

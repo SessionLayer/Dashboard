@@ -146,6 +146,26 @@ describe('CaRotationPanel', () => {
     ).toHaveLength(0);
   });
 
+  it.each([
+    [['ca:rotate'], true],
+    [['ca:manage'], false],
+  ] as const)(
+    'gates Abandon on ca:rotate, the permission that began the rotation (%j)',
+    async (permissions, shown) => {
+      serve([INCOMING, ACTIVE]);
+      renderWithProviders(<CaRotationPanel />, {
+        authenticated: true,
+        permissions: [...permissions],
+      });
+      await screen.findByRole('table', { name: 'session CA trusted set' });
+      expect(
+        within(rowOf('session', 'incoming')).queryByRole('button', {
+          name: 'Abandon',
+        }) !== null,
+      ).toBe(shown);
+    },
+  );
+
   it('hides the actions without their permissions', async () => {
     serve([INCOMING, ACTIVE, OUTGOING]);
     renderWithProviders(<CaRotationPanel />, {
@@ -228,6 +248,7 @@ describe('CaRotationPanel', () => {
 
   it('shows when a refused drain is allowed and forces it only after the CA name is typed', async () => {
     const bodies: unknown[] = [];
+    const drainableAt = new Date(Date.now() + 3 * 3_600_000).toISOString();
     serve([ACTIVE, OUTGOING]);
     server.use(
       http.post(cp('/v1/cas/:caId/drain'), async ({ request }) => {
@@ -238,7 +259,8 @@ describe('CaRotationPanel', () => {
           : problem(
               409,
               'Conflict',
-              `the outgoing 'session' CA ${OUTGOING.id} can be drained from 2026-12-07T12:05:00Z: certificates its key signed can be valid until then. Set force to drain it now, for a key believed compromised.`,
+              `the outgoing 'session' CA ${OUTGOING.id} can be drained from ${drainableAt}.`,
+              { drainableAt },
             );
       }),
     );
@@ -255,11 +277,12 @@ describe('CaRotationPanel', () => {
 
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Drain' }));
-    expect(
-      await within(dialog).findByText(
-        /can be drained from 2026-12-07T12:05:00Z/,
-      ),
-    ).toBeInTheDocument();
+    const refusal = await within(dialog).findByRole('alert');
+    expect(refusal).toHaveTextContent(/^Not yet: it can be drained in 3 hours/);
+    expect(refusal.querySelector('time')).toHaveAttribute(
+      'datetime',
+      drainableAt,
+    );
 
     const force = within(dialog).getByRole('button', { name: 'Force drain' });
     expect(force).toBeDisabled();
@@ -279,6 +302,34 @@ describe('CaRotationPanel', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
+  });
+
+  it('shows a conflict without drainableAt as a problem, without offering force', async () => {
+    serve([ACTIVE, OUTGOING]);
+    server.use(
+      http.post(cp('/v1/cas/:caId/drain'), () =>
+        problem(409, 'Conflict', 'the CA is not outgoing'),
+      ),
+    );
+    renderWithProviders(<CaRotationPanel />, {
+      authenticated: true,
+      permissions: [...ROTATE],
+    });
+    await screen.findByRole('table', { name: 'session CA trusted set' });
+    fireEvent.click(
+      within(rowOf('session', 'outgoing')).getByRole('button', {
+        name: 'Drain',
+      }),
+    );
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Drain' }));
+    expect(
+      await within(dialog).findByText('the CA is not outgoing'),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('button', { name: 'Force drain' }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('CA name')).not.toBeInTheDocument();
   });
 
   it('shows a drain failure other than a conflict without offering force', async () => {

@@ -335,7 +335,11 @@ export interface paths {
         /**
          * Create an authN-shortcut pin (admin).
          * @description Pins a public-key fingerprint to `{identity, source-cidr, principals}`
-         *     with a TTL capped at the authorization TTL.
+         *     with a TTL capped at the authorization TTL. An unrevoked pin the
+         *     identity already holds for the key, an auto pin included, is reissued
+         *     with these terms and becomes an admin pin. A revoked pin is never
+         *     reinstated: after a revoke this creates a new pin with a new `id`. A key
+         *     registered as a break-glass credential is refused (400).
          *     Source IP is a deny-only reducer. Platform-RBAC gated (`user:manage`) +
          *     audited.
          */
@@ -348,8 +352,14 @@ export interface paths {
          *     identity is matched in the form the Control Plane names principals in
          *     (an email address is compared ignoring case and Unicode composition).
          *     Idempotent: an identity with no live pin revokes nothing and still
-         *     answers 200. A Lock is the immediate stop; this removes the standing
-         *     shortcut. Platform-RBAC gated (`user:manage`) + audited (`pin.revoke`).
+         *     answers 200. All of the identity's pins are revoked together or none
+         *     are, and each revoked pin gets its own `pin.revoke` audit entry (its id
+         *     and fingerprint) beside a summary entry. Sessions already open on a
+         *     revoked pin are not ended: a Lock is the immediate stop, so offboard
+         *     by locking the identity first and then revoking its pins, which also
+         *     keeps a login in flight from pinning a new key in between. A spelling
+         *     that could pass for another identity is refused (400). Platform-RBAC
+         *     gated (`user:manage`).
          */
         delete: operations["revokePinsForIdentity"];
         options?: never;
@@ -1177,17 +1187,31 @@ export interface paths {
          * Update a CA configuration (admin).
          * @description Updates a CA configuration's backend/keyReference/algorithm (the `name` and
          *     `caKind` are immutable; `rotationState` is managed by the rotation state
-         *     machine, not editable here - use rotate). An algorithm/backend mismatch is
-         *     a `422`; a stale `version` is a `409`. Platform-RBAC gated (`ca:manage`) +
-         *     audited.
+         *     machine, not editable here - use rotate). Those fields describe the CA's
+         *     key, so they can be edited only on an `expired` CA: on an `incoming`,
+         *     `active` or `outgoing` CA, whose key is in the trusted set, an update is a
+         *     `409`, and rotation is the only way the key changes. An algorithm/backend
+         *     mismatch is a `422`; a stale `version` is a `409`. Platform-RBAC gated
+         *     (`ca:manage`) + audited.
          */
         put: operations["updateCa"];
         post?: never;
         /**
          * Delete a CA configuration (admin).
-         * @description Deletes a CA configuration (idempotent). Deleting the sole `active` CA of a
-         *     kind is rejected (`409`) - a kind must always retain a signer. Platform-RBAC
-         *     gated (`ca:manage`) + audited.
+         * @description Deletes a CA configuration (idempotent). What a delete may remove depends
+         *     on the CA's rotation state:
+         *     - `incoming`: abandons the rotation. The key leaves the trusted set and
+         *       the public-key export. Needs `ca:rotate`, the permission that began the
+         *       rotation, rather than `ca:manage`.
+         *     - `active`: refused (`409`). A kind must always retain a signer.
+         *     - `outgoing`: refused (`409`), naming `drainCa`. Its key still verifies
+         *       the certificates it signed, so it leaves the trusted set only through
+         *       `POST /v1/cas/{caId}/drain`, which waits until those certificates have
+         *       expired. `force` drains at once, for a key believed compromised.
+         *     - `expired`: deleted.
+         *
+         *     Platform-RBAC gated (`ca:manage`, or `ca:rotate` for an `incoming` CA) +
+         *     audited (`ca.delete`).
          */
         delete: operations["deleteCa"];
         options?: never;
@@ -1296,8 +1320,8 @@ export interface paths {
          *     - user-facing CA: no wait, because its certificates are issued outside the
          *       Control Plane and their lifetimes are unknown to it.
          *
-         *     Earlier, a drain is a `409` naming when it is allowed. Set `force` to drain
-         *     at once. This is the emergency path for a key believed compromised: lock
+         *     Earlier, a drain is a `409` naming when it is allowed, in `detail` and in
+         *     the problem's `drainableAt` member. Set `force` to drain at once. This is the emergency path for a key believed compromised: lock
          *     the affected identities first.
          *
          *     `caId` must be an `outgoing` CA; any other state is a `409`. Platform-RBAC
@@ -2541,6 +2565,13 @@ export interface components {
              * @description A URI reference identifying the specific occurrence.
              */
             instance?: string;
+            /**
+             * Format: date-time
+             * @description Only on the `409` from `POST /v1/cas/{caId}/drain` that refuses an
+             *     early drain: when the drain becomes allowed. The same time is in
+             *     `detail`, for people.
+             */
+            drainableAt?: string;
         } & {
             [key: string]: unknown;
         };
@@ -2732,8 +2763,10 @@ export interface components {
              *     hold in that connection. An auto pin is bound to the login's source
              *     address (a /32, or a /64 for IPv6), carries the decision's allowed
              *     logins as its principals, and expires no later than the decision's
-             *     grant. A later login with the same key reissues it. Revoke an auto
-             *     pin like any other.
+             *     grant. A later login with the same key reissues it while it is
+             *     unrevoked. Revoke an auto pin like any other. A revoked pin is never
+             *     reinstated: it stays revoked, and a later login creates a new pin
+             *     with a new `id`.
              * @enum {string}
              */
             origin: "admin" | "auto";

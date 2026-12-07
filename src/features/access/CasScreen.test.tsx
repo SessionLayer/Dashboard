@@ -149,7 +149,7 @@ describe('CasScreen', () => {
     let body: Record<string, unknown> | undefined;
     server.use(
       http.get(cp('/v1/cas'), () =>
-        page([ca({ version: 7, rotationState: 'incoming' })]),
+        page([ca({ version: 7, rotationState: 'expired' })]),
       ),
       http.put(cp('/v1/cas/:caId'), async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>;
@@ -173,7 +173,7 @@ describe('CasScreen', () => {
   it('surfaces a 409 stale-version conflict with a reload hint', async () => {
     server.use(
       http.get(cp('/v1/cas'), () =>
-        page([ca({ version: 7, rotationState: 'incoming' })]),
+        page([ca({ version: 7, rotationState: 'expired' })]),
       ),
       http.put(cp('/v1/cas/:caId'), () => problem(409, 'Version conflict')),
     );
@@ -193,30 +193,48 @@ describe('CasScreen', () => {
     ).toBeInTheDocument();
   });
 
-  it('disables Edit for an active CA and explains why', async () => {
-    server.use(http.get(cp('/v1/cas'), () => page([ca()])));
-    renderWithProviders(<CasScreen />, {
-      authenticated: true,
-      permissions: [...MANAGE],
-    });
-    fireEvent.click(await screen.findByText('user-ca'));
-    const editButton = await screen.findByRole('button', { name: 'Edit' });
-    expect(editButton).toBeDisabled();
-    expect(editButton.title).toMatch(/rotation/i);
-  });
+  it.each([
+    ['incoming', /abandon it/],
+    ['active', /always keeps a signer/],
+    ['outgoing', /Drain it/],
+  ] as const)(
+    'offers neither Edit nor Delete on an %s CA, and says why',
+    async (rotationState, why) => {
+      server.use(http.get(cp('/v1/cas'), () => page([ca({ rotationState })])));
+      renderWithProviders(<CasScreen />, {
+        authenticated: true,
+        permissions: [...MANAGE],
+      });
+      fireEvent.click(await screen.findByText('user-ca'));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(why)).toBeInTheDocument();
+      expect(
+        within(dialog).queryByRole('button', { name: 'Edit' }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(dialog).queryByRole('button', { name: 'Delete' }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(dialog).getByRole('button', { name: 'Rotate' }),
+      ).toBeEnabled();
+    },
+  );
 
-  it('keeps Edit available for a non-active CA', async () => {
+  it('offers Edit and Delete on an expired CA', async () => {
     server.use(
-      http.get(cp('/v1/cas'), () => page([ca({ rotationState: 'outgoing' })])),
+      http.get(cp('/v1/cas'), () => page([ca({ rotationState: 'expired' })])),
     );
     renderWithProviders(<CasScreen />, {
       authenticated: true,
       permissions: [...MANAGE],
     });
     fireEvent.click(await screen.findByText('user-ca'));
-    const editButton = await screen.findByRole('button', { name: 'Edit' });
-    expect(editButton).not.toBeDisabled();
-    expect(editButton.title).toBe('');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Edit' })).toBeEnabled();
+    expect(
+      within(dialog).getByRole('button', { name: 'Delete' }),
+    ).toBeEnabled();
+    expect(within(dialog).queryByText(/trusted set/)).not.toBeInTheDocument();
   });
 
   it('rotates a CA after confirmation via the inline row action', async () => {
@@ -416,10 +434,10 @@ describe('CasScreen', () => {
     ).toBeInTheDocument();
   });
 
-  it('deletes a CA after confirmation', async () => {
+  it('deletes an expired CA after confirmation', async () => {
     let deleted = false;
     server.use(
-      http.get(cp('/v1/cas'), () => page([ca()])),
+      http.get(cp('/v1/cas'), () => page([ca({ rotationState: 'expired' })])),
       http.delete(cp('/v1/cas/:caId'), () => {
         deleted = true;
         return new HttpResponse(null, { status: 204 });
