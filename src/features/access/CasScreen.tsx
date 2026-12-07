@@ -127,10 +127,18 @@ const ROTATION_TONE: Record<CaRotationState, BadgeTone> = {
   expired: 'fail',
 };
 
-// An active CA's key cannot be changed by an edit - the write is rejected
-// (409). Rotate is the only path that changes a key.
-const EDIT_BLOCKED_ON_ACTIVE =
-  'This CA is active. Its backend, key reference and algorithm describe its key, and changing them is a rotation, not an edit — use Rotate.';
+// While a CA's key is in its kind's trusted set, the Control Plane refuses an
+// edit or a delete (409): the key changes only by rotation, and the CA leaves
+// the set only by an abandon (incoming) or a drain (outgoing).
+const IN_TRUSTED_SET: Record<CaRotationState, string | undefined> = {
+  incoming:
+    'This CA is incoming: its key is in the trusted set. Promote it, or abandon it, in the trusted set below.',
+  active:
+    'This CA is active: it signs, and a kind always keeps a signer. Rotate to replace its key.',
+  outgoing:
+    'This CA is outgoing: its key still verifies the certificates it signed. Drain it in the trusted set below once they have expired.',
+  expired: undefined,
+};
 
 type Dialog =
   | { kind: 'create' }
@@ -455,15 +463,12 @@ export function CasScreen() {
       {dialog?.kind === 'detail' && (
         <Dialog title={dialog.row.name} onClose={close}>
           <CaDetail row={dialog.row} />
+          {IN_TRUSTED_SET[dialog.row.rotationState] !== undefined && (
+            <p className="muted">{IN_TRUSTED_SET[dialog.row.rotationState]}</p>
+          )}
           <FormActions>
-            {canManage && (
+            {canManage && dialog.row.rotationState === 'expired' && (
               <Button
-                disabled={dialog.row.rotationState === 'active'}
-                title={
-                  dialog.row.rotationState === 'active'
-                    ? EDIT_BLOCKED_ON_ACTIVE
-                    : undefined
-                }
                 onClick={() => {
                   setDialog({ kind: 'edit', row: dialog.row });
                 }}
@@ -480,7 +485,7 @@ export function CasScreen() {
                 Rotate
               </Button>
             )}
-            {canManage && (
+            {canManage && dialog.row.rotationState === 'expired' && (
               <Button
                 variant="danger"
                 onClick={() => {
@@ -508,8 +513,8 @@ export function CasScreen() {
           onClose={close}
         >
           <p>
-            Deleting the sole active CA of a kind is rejected — a kind must
-            always retain a signer.
+            Deletes the expired CA&apos;s configuration. Its key left the
+            trusted set when it was drained.
           </p>
         </ConfirmDialog>
       )}

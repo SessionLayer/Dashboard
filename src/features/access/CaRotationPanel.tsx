@@ -8,6 +8,7 @@ import {
   Dialog,
   ProblemAlert,
   TextField,
+  Time,
   enumMembers,
   type BadgeTone,
   type Column,
@@ -55,7 +56,6 @@ type Action =
 export function CaRotationPanel() {
   const cas = useCas();
   const canRotate = useCan('ca:rotate');
-  const canManage = useCan('ca:manage');
   const [now] = useState(() => Date.now());
   const [action, setAction] = useState<Action | null>(null);
   const close = () => {
@@ -91,7 +91,7 @@ export function CaRotationPanel() {
               Promote
             </Button>
           )}
-          {canManage && r.rotationState === 'incoming' && (
+          {canRotate && r.rotationState === 'incoming' && (
             <Button
               size="sm"
               variant="danger"
@@ -220,11 +220,13 @@ function DrainCaDialog({
 }) {
   const drain = useDrainCa();
   const [typed, setTyped] = useState('');
-  const refused =
+  // Only the refusal of an early drain carries `drainableAt`. Any other 409,
+  // such as a CA that is no longer outgoing, is not one force would overcome.
+  const drainableAt =
     drain.error instanceof ProblemError && drain.error.isConflict
-      ? drain.error
+      ? drain.error.problem?.drainableAt
       : undefined;
-  const forcing = refused !== undefined;
+  const forcing = drainableAt !== undefined;
 
   return (
     <Dialog
@@ -273,7 +275,8 @@ function DrainCaDialog({
       {forcing ? (
         <>
           <p role="alert">
-            Not yet: {refused.problem?.detail ?? refused.message}
+            Not yet: it can be drained <Time value={drainableAt} />, once the
+            certificates its key signed have expired.
           </p>
           <p>
             Forcing drains it now, for a key believed compromised: lock the
