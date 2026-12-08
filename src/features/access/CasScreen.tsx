@@ -47,10 +47,28 @@ const CA_BACKEND_OPTIONS = enumOptions<CaBackend>({
   aws_kms: 'aws_kms',
   azure_keyvault: 'azure_keyvault',
   vault: 'vault',
+  external: 'external',
 });
 
+// `external` never signs: only the user CA can be one, and the Control Plane
+// refuses it for any other kind with a 422.
+function backendOptions(caKind: CaKind) {
+  return caKind === 'user'
+    ? CA_BACKEND_OPTIONS
+    : CA_BACKEND_OPTIONS.filter((option) => option.value !== 'external');
+}
+
 const BACKEND_HINT =
-  'All four backends sign. A key service (aws_kms, azure_keyvault, or vault for a HashiCorp Vault or OpenBao SSH secrets engine) also has to be configured on the Control Plane, which this screen cannot see, so a backend offered here can still come back 422.';
+  "Four backends sign. A key service (aws_kms, azure_keyvault, or vault for a HashiCorp Vault or OpenBao SSH secrets engine) also has to be configured on the Control Plane, which this screen cannot see, so a backend offered here can still come back 422. external never signs: it holds the user CA's public key when that CA runs elsewhere, such as step-ca or a Vault or OpenBao SSH engine the Control Plane has no credentials for.";
+
+const EXTERNAL_KEY_HINT =
+  "Paste step-ca's ssh_user_ca_key.pub, or a Vault SSH engine's /v1/<mount>/public_key. ECDSA only; the comment is not kept.";
+
+// The Control Plane's rule for an external CA key: one OpenSSH line, an ECDSA
+// key type, the base64 key, and an optional comment. It also checks the key
+// itself; this only catches a paste of the wrong thing before it is sent.
+const EXTERNAL_CA_KEY =
+  /^ecdsa-sha2-nistp(?:256|384|521)[ \t]+[A-Za-z0-9+/]+={0,2}(?:[ \t].*)?$/;
 
 function looksLikeVersionedKeyVaultReference(ref: string): boolean {
   let url: URL;
@@ -132,6 +150,17 @@ function keyReferenceError(
       return 'Must be an SSH engine role path: <mount>/roles/<role>, e.g. ssh-session/roles/session.';
     }
   }
+  if (backend === 'external') {
+    if (trimmed === '') {
+      return "Required for external: the CA's ECDSA public key, one OpenSSH line.";
+    }
+    if (/^(?:ssh-ed25519|ssh-rsa|sk-)/.test(trimmed)) {
+      return 'An external CA key must be ECDSA (P-256, P-384 or P-521): Ed25519 and RSA CA keys are not accepted in 1.0.';
+    }
+    if (!EXTERNAL_CA_KEY.test(trimmed)) {
+      return "Must be the CA's ECDSA public key, one OpenSSH line: ecdsa-sha2-nistp256 AAAA… [comment].";
+    }
+  }
   return undefined;
 }
 
@@ -196,6 +225,14 @@ function CaForm({
 
   const pending = create.isPending || update.isPending;
   const keyReferenceProblem = keyReferenceError(backend, keyReference);
+  const kind = existing?.caKind ?? caKind;
+
+  const changeKind = (next: CaKind) => {
+    setCaKind(next);
+    if (next !== 'user' && backend === 'external') {
+      setBackend('local');
+    }
+  };
 
   const submit = () => {
     if (existing) {
@@ -222,7 +259,7 @@ function CaForm({
           <SelectField
             label="CA kind"
             value={caKind}
-            onChange={setCaKind}
+            onChange={changeKind}
             options={CA_KIND_OPTIONS}
             required
           />
@@ -236,7 +273,7 @@ function CaForm({
         label="Backend"
         value={backend}
         onChange={setBackend}
-        options={CA_BACKEND_OPTIONS}
+        options={backendOptions(kind)}
         required
         hint={BACKEND_HINT}
       />
@@ -246,7 +283,11 @@ function CaForm({
         onChange={setKeyReference}
         required
         error={keyReferenceProblem}
-        hint="A backend key handle/reference only — never private key material."
+        hint={
+          backend === 'external'
+            ? EXTERNAL_KEY_HINT
+            : 'A backend key handle/reference only — never private key material.'
+        }
       />
       <SelectField
         label="Algorithm"
@@ -281,7 +322,11 @@ function CaDetail({ row }: { row: CaResource }) {
         <Badge tone="neutral">{row.caKind}</Badge>
       </Detail>
       <Detail label="Backend">{row.backend}</Detail>
-      <Detail label="Key reference">{row.keyReference}</Detail>
+      <Detail
+        label={row.backend === 'external' ? 'Public key' : 'Key reference'}
+      >
+        {row.keyReference}
+      </Detail>
       <Detail label="Algorithm">{row.algorithm}</Detail>
       <Detail label="Rotation state">
         <Badge tone={ROTATION_TONE[row.rotationState]}>
@@ -320,6 +365,7 @@ function RotateCaBody({
     resolvedBackend === 'azure_keyvault' ||
     resolvedBackend === 'aws_kms' ||
     resolvedBackend === 'vault';
+  const external = resolvedBackend === 'external';
   const keyReferenceHint =
     resolvedBackend === 'azure_keyvault'
       ? 'Required for azure_keyvault: the versioned key the operator provisioned in the vault, e.g. https://<vault>.vault.azure.net/keys/<name>/<version>.'
@@ -327,7 +373,15 @@ function RotateCaBody({
         ? 'Required for aws_kms: the ARN of the key the operator created in KMS, e.g. arn:aws:kms:us-east-1:123456789012:key/<key-id>.'
         : resolvedBackend === 'vault'
           ? 'Required for vault: the SSH secrets engine role the Control Plane signs with, as <mount>/roles/<role>, e.g. ssh-session/roles/session.'
-          : 'Optional backend-provisioned handle; never private material.';
+          : external
+            ? `Required for external: the CA's ECDSA public key. ${EXTERNAL_KEY_HINT}`
+            : 'Optional backend-provisioned handle; never private material.';
+  const backendHint =
+    backend === 'external'
+      ? `${BACKEND_HINT} Overriding this onto external trusts the CA whose public key you paste for user-certificate login; the Control Plane never signs with it, and refuses it until sessionlayer.ca.external.user-cert.key-id-pattern is set.`
+      : keyServiceBackend && backend !== ''
+        ? `${BACKEND_HINT} Overriding this is how a CA is adopted onto ${resolvedBackend} — the new key arrives as incoming, and the current key keeps signing until you promote.`
+        : BACKEND_HINT;
 
   const confirm = () => {
     rotate.mutate(
@@ -373,13 +427,9 @@ function RotateCaBody({
         onChange={setBackend}
         options={[
           { value: '', label: `Keep current backend (${row.backend})` },
-          ...CA_BACKEND_OPTIONS,
+          ...backendOptions(row.caKind),
         ]}
-        hint={
-          keyServiceBackend && backend !== ''
-            ? `${BACKEND_HINT} Overriding this is how a CA is adopted onto ${resolvedBackend} — the new key arrives as incoming, and the current key keeps signing until you promote.`
-            : BACKEND_HINT
-        }
+        hint={backendHint}
       />
       <SelectField
         label="Algorithm override"
@@ -389,13 +439,17 @@ function RotateCaBody({
           { value: '', label: 'Keep current algorithm' },
           ...CA_ALGORITHM_OPTIONS,
         ]}
-        hint={ALGORITHM_HINT}
+        hint={
+          external
+            ? "Leave unset for external: the key's own curve is used, and a value naming another curve is refused."
+            : ALGORITHM_HINT
+        }
       />
       <TextField
         label="Incoming key reference"
         value={keyReference}
         onChange={setKeyReference}
-        required={keyServiceBackend}
+        required={keyServiceBackend || external}
         error={keyReferenceProblem}
         hint={keyReferenceHint}
       />

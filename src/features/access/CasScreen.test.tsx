@@ -26,6 +26,10 @@ const ca = (over: Partial<CaResource> = {}): CaResource => ({
 
 const MANAGE = ['ca:manage', 'ca:rotate'] as const;
 
+// The shape of an external CA's key line; not a key anyone holds.
+const EXTERNAL_KEY =
+  'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTY=';
+
 describe('CasScreen', () => {
   it('renders a page of CAs', async () => {
     server.use(http.get(cp('/v1/cas'), () => page([ca()])));
@@ -94,7 +98,7 @@ describe('CasScreen', () => {
     expect(options).toEqual(['ecdsa-p256', 'ecdsa-p384', 'ecdsa-p521']);
   });
 
-  it('lists all four backends, each a signer', async () => {
+  it('lists the four signing backends, and external for the user CA only', async () => {
     server.use(http.get(cp('/v1/cas'), () => page([ca()])));
     renderWithProviders(<CasScreen />, {
       authenticated: true,
@@ -102,12 +106,36 @@ describe('CasScreen', () => {
     });
     await screen.findByText('user-ca');
     fireEvent.click(screen.getByRole('button', { name: 'New CA…' }));
-    const labels = Array.from(
-      screen
-        .getByRole('combobox', { name: 'Backend' })
-        .querySelectorAll('option'),
-    ).map((o) => o.textContent);
-    expect(labels).toEqual(['local', 'aws_kms', 'azure_keyvault', 'vault']);
+    const backendLabels = () =>
+      Array.from(
+        screen
+          .getByRole('combobox', { name: 'Backend' })
+          .querySelectorAll('option'),
+      ).map((o) => o.textContent);
+    expect(backendLabels()).toEqual([
+      'local',
+      'aws_kms',
+      'azure_keyvault',
+      'vault',
+      'external',
+    ]);
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Backend' }), {
+      target: { value: 'external' },
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'CA kind' }), {
+      target: { value: 'session' },
+    });
+    expect(backendLabels()).toEqual([
+      'local',
+      'aws_kms',
+      'azure_keyvault',
+      'vault',
+    ]);
+    expect(
+      (screen.getByRole('combobox', { name: 'Backend' }) as HTMLSelectElement)
+        .value,
+    ).toBe('local');
   });
 
   it('creates a CA and never offers a private-key field', async () => {
@@ -468,6 +496,159 @@ describe('CasScreen', () => {
       expect(body?.backend).toBe('vault');
     });
     expect(body?.keyReference).toBe('ssh-session/roles/session');
+  });
+
+  it('offers external when rotating the user CA, and never another kind', async () => {
+    server.use(
+      http.get(cp('/v1/cas'), () =>
+        page([
+          ca(),
+          ca({
+            id: '55555555-5555-5555-5555-555555555555',
+            name: 'session-ca',
+            caKind: 'session',
+          }),
+        ]),
+      ),
+    );
+    renderWithProviders(<CasScreen />, {
+      authenticated: true,
+      permissions: [...MANAGE],
+    });
+    await screen.findByText('session-ca');
+    const rotateOptions = (rowName: string) => {
+      const row = screen.getByText(rowName).closest('tr');
+      if (row === null) throw new Error(`no row for ${rowName}`);
+      fireEvent.click(within(row).getByRole('button', { name: 'Rotate' }));
+      const dialog = screen.getByRole('dialog');
+      const values = Array.from(
+        within(dialog)
+          .getByRole('combobox', { name: 'Backend' })
+          .querySelectorAll('option'),
+      ).map((o) => o.value);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      return values;
+    };
+
+    expect(rotateOptions('user-ca')).toContain('external');
+    expect(rotateOptions('session-ca')).not.toContain('external');
+  });
+
+  it('rotates the user CA onto an external CA with its ECDSA key line', async () => {
+    let body: Record<string, unknown> | undefined;
+    server.use(
+      http.get(cp('/v1/cas'), () => page([ca()])),
+      http.post(cp('/v1/cas/:caId/rotate'), async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(ca());
+      }),
+    );
+    renderWithProviders(<CasScreen />, {
+      authenticated: true,
+      permissions: [...MANAGE],
+    });
+    await screen.findByText('user-ca');
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(
+      within(dialog).getByRole('combobox', { name: 'Backend' }),
+      { target: { value: 'external' } },
+    );
+    const rotateButton = within(dialog).getByRole('button', {
+      name: 'Rotate',
+    });
+    expect(rotateButton).toBeDisabled();
+    fireEvent.change(
+      within(dialog).getByRole('textbox', {
+        name: 'Incoming key reference',
+      }),
+      { target: { value: `${EXTERNAL_KEY} step-ca user CA` } },
+    );
+    expect(rotateButton).toBeEnabled();
+    fireEvent.click(rotateButton);
+    await waitFor(() => {
+      expect(body?.backend).toBe('external');
+    });
+    expect(body?.keyReference).toBe(`${EXTERNAL_KEY} step-ca user CA`);
+    // The Control Plane takes the key's own curve when none is named.
+    expect(body?.algorithm).toBeUndefined();
+  });
+
+  it.each([
+    ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample', /must be ECDSA/],
+    ['ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQExample', /must be ECDSA/],
+    ['cert-authority ecdsa-sha2-nistp256 AAAAE2Vj', /one OpenSSH line/],
+    ['-----BEGIN PUBLIC KEY-----', /one OpenSSH line/],
+    ['ecdsa-sha2-nistp256', /one OpenSSH line/],
+  ])('refuses %s as an external CA key', async (key, message) => {
+    server.use(http.get(cp('/v1/cas'), () => page([ca()])));
+    renderWithProviders(<CasScreen />, {
+      authenticated: true,
+      permissions: [...MANAGE],
+    });
+    await screen.findByText('user-ca');
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(
+      within(dialog).getByRole('combobox', { name: 'Backend' }),
+      { target: { value: 'external' } },
+    );
+    fireEvent.change(
+      within(dialog).getByRole('textbox', {
+        name: 'Incoming key reference',
+      }),
+      { target: { value: key } },
+    );
+    expect(within(dialog).getByText(message)).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', { name: 'Rotate' }),
+    ).toBeDisabled();
+  });
+
+  it('shows the 409 detail when the Control Plane refuses an external CA', async () => {
+    const detail =
+      'a user CA on the external backend needs sessionlayer.ca.external.user-cert.key-id-pattern: the key id of a certificate the external CA issued is mapped to an identity through it, never taken verbatim';
+    server.use(
+      http.get(cp('/v1/cas'), () => page([ca()])),
+      http.post(cp('/v1/cas/:caId/rotate'), () =>
+        problem(409, 'Conflict', detail),
+      ),
+    );
+    renderWithProviders(<CasScreen />, {
+      authenticated: true,
+      permissions: [...MANAGE],
+    });
+    await screen.findByText('user-ca');
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(
+      within(dialog).getByRole('combobox', { name: 'Backend' }),
+      { target: { value: 'external' } },
+    );
+    fireEvent.change(
+      within(dialog).getByRole('textbox', {
+        name: 'Incoming key reference',
+      }),
+      { target: { value: EXTERNAL_KEY } },
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rotate' }));
+    expect(await within(dialog).findByText(detail)).toBeInTheDocument();
+  });
+
+  it('labels an external CA key as its public key', async () => {
+    server.use(
+      http.get(cp('/v1/cas'), () =>
+        page([ca({ backend: 'external', keyReference: EXTERNAL_KEY })]),
+      ),
+    );
+    renderWithProviders(<CasScreen />, {
+      authenticated: true,
+      permissions: [...MANAGE],
+    });
+    fireEvent.click(await screen.findByText('user-ca'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Public key')).toBeInTheDocument();
+    expect(within(dialog).getByText(EXTERNAL_KEY)).toBeInTheDocument();
   });
 
   it('refuses a KMS alias ARN by name, not as a generic shape error', async () => {
