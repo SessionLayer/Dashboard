@@ -3430,7 +3430,7 @@ export interface components {
         CaKind: "user" | "session" | "host";
         /**
          * CA Backend
-         * @description Where a CA's private key lives. All four can sign:
+         * @description Where a CA's private key lives. The first four can sign:
          *
          *     - `local` - the key is in the Control Plane's database, encrypted under an
          *       operator KEK. Always available.
@@ -3448,11 +3448,24 @@ export interface components {
          *       pinned when the CA was adopted. The deployment must have
          *       `sessionlayer.ca.vault.*` configured; the same fail-closed rule applies.
          *
+         *     And one never signs:
+         *
+         *     - `external` - trust only. The key belongs to a CA the Control Plane
+         *       never signs through, such as step-ca, or a Vault or OpenBao SSH
+         *       engine it holds no credentials for. `keyReference` is that CA's public
+         *       key, and the Control Plane trusts certificates it signed for
+         *       user-certificate login. Only the `user` kind can use it: the `session`
+         *       and `host` CAs sign, so `external` there is a `422`, and it can never
+         *       be the default backend. Each certificate's key id is mapped to an
+         *       identity through `sessionlayer.ca.external.user-cert.key-id-pattern`,
+         *       never taken verbatim, so the Control Plane refuses a user CA on
+         *       `external` (`409`) until that pattern is configured.
+         *
          *     The set is deliberately never narrowed - a row an upgraded deployment
          *     already holds must stay readable.
          * @enum {string}
          */
-        CaBackend: "local" | "aws_kms" | "azure_keyvault" | "vault";
+        CaBackend: "local" | "aws_kms" | "azure_keyvault" | "vault" | "external";
         /**
          * CA Algorithm
          * @description A CA key algorithm. Every member can sign, and the set is exactly what
@@ -3651,7 +3664,11 @@ export interface components {
             name: string;
             caKind: components["schemas"]["CaKind"];
             backend: components["schemas"]["CaBackend"];
-            /** @description A backend key handle/reference only - NEVER private key material. */
+            /**
+             * @description A backend key handle/reference only - NEVER private key material.
+             *     For `external` it is the CA's public key as an OpenSSH line,
+             *     `<key type> <base64>`.
+             */
             keyReference: string;
             algorithm: components["schemas"]["CaAlgorithm"];
             rotationState: components["schemas"]["CaRotationState"];
@@ -3715,6 +3732,8 @@ export interface components {
              *     fully **versioned** Key Vault key identifier. When it is `aws_kms`,
              *     `keyReference` is required and must be a KMS **key ARN**. When it is
              *     `vault`, `keyReference` is required and must be `<mount>/roles/<role>`.
+             *     When it is `external`, the CA must be the `user` CA, and
+             *     `keyReference` is required and must be the external CA's public key.
              *
              *     A key service whose key cannot back the CA - the wrong key type, a
              *     role that would sign outside the certificate profile, a service that
@@ -3749,6 +3768,18 @@ export interface components {
              *     refused. For the user-facing CA the role must not let the requester
              *     choose the key id, and on OpenBao it must pin `issuer_ref` to an issuer
              *     id rather than float on the mount's default.
+             *
+             *     For `external` this is the public key of the CA whose certificates
+             *     users present, as one OpenSSH public-key line: `ecdsa-sha2-nistp256`,
+             *     `ecdsa-sha2-nistp384` or `ecdsa-sha2-nistp521`, the base64 key, and
+             *     an optional comment, which is not kept (for example the contents of
+             *     step-ca's `ssh_user_ca_key.pub`, or `GET /v1/<mount>/public_key` of
+             *     a Vault SSH engine). Another key type, such as `ssh-ed25519` or
+             *     `ssh-rsa`, is a `422`. `algorithm` may be omitted: it is the key's
+             *     own curve, and a value that names another curve is a `422`. Nothing
+             *     is read from the external CA, and the Control Plane cannot see how
+             *     it chooses key ids: the key-id pattern it maps them through is the
+             *     boundary deciding which certificate names whom.
              */
             keyReference?: string;
         };
