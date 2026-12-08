@@ -64,7 +64,13 @@ of cases so they cannot drift apart.
 
 ## Building it yourself
 
+`Dockerfile` builds no bundle: it unpacks the tarball `scripts/release-build.sh`
+builds inside a digest-pinned Node image (the version `.nvmrc` names), so a
+release's image serves the release tarball itself. The first command needs only
+Docker and writes `dist/dashboard-dist.tgz`:
+
 ```
+scripts/release-build.sh dist
 docker build -f deploy/Dockerfile -t sessionlayer/dashboard:dev .
 ```
 

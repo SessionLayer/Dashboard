@@ -1,16 +1,8 @@
-# The build stage runs `npm ci` and `npm run build` itself; copying the host's
-# node_modules/ or dist/ over that would substitute whatever the developer
-# happened to have on disk for the lockfile-pinned tree.
-.git
-node_modules
-dist
-coverage
-playwright-report
-test-results
-blob-report
-.playwright
-.vite
-*.log
-*.tgz
-*.cdx.json
-*.sigstore.json
+# The image unpacks the tarball scripts/release-build.sh built and adds its
+# own nginx files (see deploy/Dockerfile); nothing else from the checkout
+# reaches the builder.
+*
+!dist/dashboard-dist.tgz
+!deploy/security-headers.conf
+!deploy/nginx-container.conf
+!deploy/runtime-config.sh
