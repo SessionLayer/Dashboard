@@ -133,7 +133,7 @@ describe('CasScreen', () => {
       'vault',
     ]);
     expect(
-      (screen.getByRole('combobox', { name: 'Backend' }) as HTMLSelectElement)
+      screen.getByRole<HTMLSelectElement>('combobox', { name: 'Backend' })
         .value,
     ).toBe('local');
   });
