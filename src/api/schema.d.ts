@@ -12,10 +12,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Liveness/readiness probe.
-         * @description Reports whether the Control Plane is able to serve requests. Intended for
-         *     load balancers and orchestrators. Public and unauthenticated; it MUST NOT
-         *     disclose any identity, node, or policy information.
+         * Liveness probe.
+         * @description Liveness only: reports that the Control Plane process is serving
+         *     requests. While it serves, the answer is always `200` with
+         *     `status: pass`. It checks no dependency, such as the database, so it
+         *     does not say whether the replica is ready for traffic: readiness is
+         *     `/actuator/health/readiness`, which is outside this contract. Public
+         *     and unauthenticated; it MUST NOT disclose any identity, node, or policy
+         *     information.
          */
         get: operations["getHealth"];
         put?: never;
@@ -1313,12 +1317,18 @@ export interface paths {
          *
          *     A drain waits until certificates the outgoing key signed can no longer
          *     be valid, counted from when it became `outgoing`:
-         *     - session CA: the inner-leg certificate lifetime (5 minutes);
+         *     - session CA: the inner-leg certificate lifetime (5 minutes), plus the
+         *       signing timeout;
          *     - host CA: the host-certificate lifetime (`sessionlayer.mtls.host-cert-ttl`,
-         *       1 hour by default), because Gateways keep presenting host certificates
-         *       the old key signed until those expire;
+         *       1 hour by default), plus the signing timeout, because Gateways keep
+         *       presenting host certificates the old key signed until those expire;
          *     - user-facing CA: no wait, because its certificates are issued outside the
          *       Control Plane and their lifetimes are unknown to it.
+         *
+         *     The signing timeout is `sessionlayer.ca.sign-timeout` (8 seconds by
+         *     default). A signature already in flight when the CA became `outgoing`
+         *     can finish that much later, and its certificate must expire before the
+         *     key leaves the trusted set.
          *
          *     Earlier, a drain is a `409` naming when it is allowed, in `detail` and in
          *     the problem's `drainableAt` member. Set `force` to drain at once. This is the emergency path for a key believed compromised: lock
@@ -2434,7 +2444,11 @@ export interface paths {
          *     earlier and kept somewhere the platform cannot write. `anchor` says
          *     which start was checked.
          *
-         *     One call walks at most `maxRows` rows. When `complete` is false and
+         *     One call walks at most `maxRows` rows. It also stops early when it has
+         *     spent its time budget, a share of the Control Plane's request deadline,
+         *     so a slow walk answers a shorter page instead of timing out. Whatever
+         *     the budget, a page walks its first row and the one after it, so the
+         *     next page always starts further on. When `complete` is false and
          *     `valid` is true, verify the next page from this page's head:
          *     `fromSeq=head.seq` and `recordHash=head.recordHash`. Consecutive pages
          *     share their boundary row, so a run of pages is one walk.
@@ -2577,7 +2591,7 @@ export interface components {
         };
         /**
          * Health Status
-         * @description Liveness/readiness result, loosely modelled on the IETF health-check draft.
+         * @description Liveness result, loosely modelled on the IETF health-check draft.
          */
         HealthStatus: {
             /**
@@ -4515,7 +4529,7 @@ export interface components {
         AuditChainVerification: {
             /** @description The start of the walk checked out (see `anchor`), and every row the walk reached recomputed to its `recordHash`, named the row before it as its `prevHash`, and has an `occurredAt` no earlier than that row's. */
             valid: boolean;
-            /** @description The walk reached the newest row of the chain as of this read. False when it stopped at `maxRows` or at a failure. */
+            /** @description The walk reached the newest row of the chain as of this read. False when it stopped at `maxRows`, at its time budget, or at a failure. */
             complete: boolean;
             /**
              * Format: int64
@@ -4640,22 +4654,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Control Plane is healthy. */
+            /** @description The Control Plane is serving requests. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["HealthStatus"];
-                };
-            };
-            /** @description The Control Plane is not ready to serve requests. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             "4XX": components["responses"]["Problem"];
