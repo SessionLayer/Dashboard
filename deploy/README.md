@@ -39,12 +39,15 @@ and a runtime endpoint the policy would block cannot arise.
 | `SL_OIDC_SCOPE`              |          | Defaults to `openid profile email`.                                                                                                                                      |
 | `SL_OBJECT_STORE_ORIGIN`     |          | Space-separated. The browser downloads the still-encrypted recording straight from the signed URL, so the store is the one origin to name that is not an endpoint above. |
 
+`TAG` is the release you run:
+
 ```
+TAG=v1.0.0-rc.1
 docker run -p 8080:8080 --read-only --tmpfs /tmp \
   -e SL_CP_BASE_URL=https://cp.example.com \
   -e SL_OIDC_ISSUER=https://idp.example.com \
   -e SL_OBJECT_STORE_ORIGIN=https://recordings.example.com \
-  ghcr.io/sessionlayer/dashboard:v0.0.2
+  "ghcr.io/sessionlayer/dashboard:$TAG"
 ```
 
 Every endpoint must be `https://` unless its host is loopback, which is the
