@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/sessionlayer/dashboard
-  tag: "v1.0.0-rc.2"
+  tag: "v1.0.0-rc.3"
 
 # The single-instance evaluation: the browser reaches the Control Plane through
 # a port-forward on its own machine, which is the one case http is allowed.

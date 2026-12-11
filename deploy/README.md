@@ -42,7 +42,7 @@ and a runtime endpoint the policy would block cannot arise.
 `TAG` is the release you run:
 
 ```
-TAG=v1.0.0-rc.2
+TAG=v1.0.0-rc.3
 docker run -p 8080:8080 --read-only --tmpfs /tmp \
   -e SL_CP_BASE_URL=https://cp.example.com \
   -e SL_OIDC_ISSUER=https://idp.example.com \
