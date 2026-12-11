@@ -2,7 +2,7 @@ replicaCount: 3
 
 image:
   repository: registry.example.com/sessionlayer/dashboard
-  tag: "v1.0.0-rc.1"
+  tag: "v1.0.0-rc.2"
   digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
   pullPolicy: IfNotPresent
 
