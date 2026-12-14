@@ -472,10 +472,12 @@ jobs:
           	--signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
           	--source-ref "refs/tags/${TAG}"
 
-          # 4. Every platform's SBOM carries components. Summing the counts would
-          #    pass with one platform's document empty. Match on an SPDX *document*,
-          #    not any object with a `packages` key: a nested empty array would fail
-          #    the release for no reason.
+          # 4. Every platform's SBOM carries components. Summing the counts and testing
+          #    the sum passes when one platform's document is empty, and the platform
+          #    whose SBOM silently empties is the one nobody looks at.
+          #    Match on an SPDX *document* rather than on any object carrying a
+          #    `packages` key: a nested empty array inside one document would otherwise
+          #    fail the release for no reason.
           docker buildx imagetools inspect "$REF" --format '{{json .SBOM}}' >sbom.json
           SBOM_COUNTS='[.. | objects | select(has("spdxVersion") and has("packages")) | .packages | length]'
           jq -e "$SBOM_COUNTS | (length > 0) and (map(. > 0) | all)" sbom.json >/dev/null \
