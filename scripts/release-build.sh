@@ -9,12 +9,10 @@
 # platform; the platform arguments are accepted (and checked) only so that
 # every SessionLayer component's release build is called the same way.
 #
-# The release workflow runs this, and so does anyone who rebuilds a release:
-# the image digest below and the files of the tagged commit are the whole build
-# environment, and the release's provenance attests that commit. The tarball is
-# the release asset, and deploy/Dockerfile unpacks it into the container image
-# as it is, so the image serves the bytes that were built here. The host
-# contributes nothing that reaches them:
+# The release workflow and anyone rebuilding a release run this: the image
+# digest below and the tagged commit's files are the whole build environment.
+# The tarball is the release asset, and deploy/Dockerfile unpacks it into the
+# image as it is. The host contributes nothing that reaches the bytes:
 #
 # - the image fixes Node and npm: the version .nvmrc names, which is also what
 #   CI tests with, and the npm package.json's packageManager names;

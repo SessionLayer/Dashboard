@@ -58,9 +58,8 @@ export function NodeList() {
     { header: 'Status', cell: (n) => <NodeStatusBadge status={n.status} /> },
     { header: 'Health', cell: (n) => <NodeHealthBadge health={n.health} /> },
     {
-      // No heartbeat/liveness telemetry exists in the contract (NodeResource
-      // has no lastSeenAt) - `updatedAt` (last record mutation) is the closest
-      // honest proxy for the mockup's "Last seen" column.
+      // The contract has no liveness telemetry (no NodeResource.lastSeenAt);
+      // `updatedAt` is the closest honest proxy for "Last seen".
       header: 'Last seen',
       cell: (n) => <Time value={n.updatedAt} />,
     },

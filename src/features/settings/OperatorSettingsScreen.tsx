@@ -29,9 +29,8 @@ import './settings.css';
 
 export function OperatorSettingsScreen() {
   const settings = useOperatorSettings();
-  // Owned by the screen, not the form: a successful save bumps the version,
-  // which remounts the form. A confirmation living inside it would be destroyed
-  // by the very refetch that proves the save landed.
+  // Owned by the screen, not the form: a save bumps the version and remounts
+  // the form, which would destroy a confirmation living inside it.
   const update = useUpdateOperatorSettings();
 
   return (

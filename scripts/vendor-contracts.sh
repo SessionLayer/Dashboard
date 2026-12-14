@@ -3,13 +3,11 @@
 # Vendor the OpenAPI contract and the recording-container contract
 # (contracts/recording/: the SLREC2 specification and, once published, its
 # shared test vectors) from SessionLayer/Contracts, pinned by contracts.lock
-# (tag + resolved commit SHA). A sibling-checkout-path sync
-# would be a silent no-op in CI (CI checks out one repo at a time, so a
-# sibling path never exists there), so this script does a REAL git clone of
-# the pinned tag instead, and verifies the resolved commit SHA matches
-# contracts.lock before copying anything, so a moved/re-pushed tag can't
-# silently swap content. Git-only: no GitHub API token, no hosted registry,
-# works fully offline once the tag is fetched.
+# (tag + resolved commit SHA). A sibling-checkout sync would silently do
+# nothing in CI (one repo is checked out at a time), so this does a REAL git
+# clone of the pinned tag and verifies the resolved SHA against contracts.lock
+# before copying, so a moved or re-pushed tag can't swap content. Git-only: no
+# API token or registry; works offline once the tag is fetched.
 #
 # Usage:
 #   scripts/vendor-contracts.sh          # fetch + re-vendor, then 'npm run generate:api' + commit

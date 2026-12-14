@@ -11,12 +11,9 @@
 
   --text: #e7ebf4;
   --muted: #8c95a8;
-  /* WCAG AA note: the mockup's #5A6478 fails 4.5:1 on every real surface this
-     token lands on (nav section titles, header breadcrumb, table th, login
-     footnote - all normal-size informational text, not decorative). Lightened
-     to the nearest value that clears 4.5:1 on the darkest surface it's used
-     against, same hue family - accessibility wins over exact mockup fidelity
-     per doctrine. */
+  /* The mockup's #5A6478 fails WCAG AA 4.5:1 on every surface this token lands
+     on (informational text). Lightened to the nearest value that clears 4.5:1
+     on the darkest of them; accessibility wins over mockup fidelity. */
   --faint: #7e88a0;
 
   --accent: #57d9a3;

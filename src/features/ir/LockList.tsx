@@ -42,11 +42,9 @@ function summarizeTarget(target: LockTarget): ReactNode {
   return parts.length > 0 ? parts.join(' · ') : '—';
 }
 
-// The contract has no standalone "kind" field on a lock - it's derived here
-// from which target facet is populated (the same data `summarizeTarget` reads),
-// not invented. A lock can only match one facet family (the create form is
-// exclusive: fleet-wide OR a set of facets), so the first populated facet is
-// unambiguous.
+// The contract has no "kind" on a lock; it is derived from which target facet
+// is populated (as `summarizeTarget` reads). The create form is exclusive
+// (fleet-wide OR a set of facets), so the first populated facet is unambiguous.
 const KIND_LABEL: Record<keyof Omit<LockTarget, 'all'>, string> = {
   nodeIds: 'node',
   identities: 'identity',

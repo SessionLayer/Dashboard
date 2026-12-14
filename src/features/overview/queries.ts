@@ -14,10 +14,9 @@ import type {
 
 const OVERVIEW = 'overview';
 
-// Live posture: always refetch when the overview (re)mounts. The 'overview'
-// namespace isn't invalidated by IR/fleet mutations on other screens, so without
-// this a just-released lock / just-approved JIT could linger on the incident
-// dashboard for up to the global staleTime when the operator navigates back.
+// Live posture: always refetch on (re)mount. IR/fleet mutations on other
+// screens don't invalidate the 'overview' namespace, so otherwise a
+// just-released lock or just-approved JIT lingers until the global staleTime.
 const LIVE = { staleTime: 0 } as const;
 
 export interface ActiveSessions {

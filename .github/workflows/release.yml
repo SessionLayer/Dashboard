@@ -136,13 +136,11 @@ jobs:
             echo "PROVENANCE=dashboard-${VERSION}.provenance.sigstore.json"
           } >> "$GITHUB_ENV"
 
-      # The bundle is built inside the Node image scripts/release-build.sh pins by
-      # digest (the version .nvmrc names), so the runner contributes nothing that
-      # reaches the bytes. Two fresh containers must produce the same tarball. The
-      # image digest, at this tag, is also what an independent rebuild uses (the
-      # provenance attests the tag's commit), and the release notes name it. The
-      # image job unpacks this exact tarball. The runner's Node above only serves
-      # the SBOM and the version check.
+      # Built inside the Node image scripts/release-build.sh pins by digest (the
+      # version .nvmrc names), so the runner contributes nothing to the bytes;
+      # two fresh containers must produce the same tarball. That digest is also
+      # what an independent rebuild uses, and the release notes name it. The
+      # runner's Node above only serves the SBOM and the version check.
       - name: Reproducible release build (pinned build image, twice)
         id: build
         run: |
@@ -205,14 +203,11 @@ jobs:
         if: github.event_name == 'push'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      # Keyless blob signature over the tarball, the SBOM and SHA256SUMS. No key
-      # at rest; the signing identity is this workflow's GitHub OIDC
-      # (Fulcio-issued short-lived cert). Current cosign defaults to the new
-      # bundle format, which folds the signature + certificate into the bundle and
-      # silently ignores --output-signature/--output-certificate (warns, doesn't
-      # fail) - those per-file outputs never actually exist, so a "Publish
-      # release" step that globs for a standalone .sig file will not find one. The
-      # bundle is the one artifact this actually produces; verify against it.
+      # Keyless signature (this workflow's GitHub OIDC identity, Fulcio
+      # short-lived cert) over the tarball, SBOM and SHA256SUMS. Current cosign
+      # writes the new bundle format and silently ignores
+      # --output-signature/--output-certificate, so no standalone .sig exists;
+      # the bundle is the only artifact, and verification runs against it.
       - name: Sign artifact, SBOM and checksums
         if: github.event_name == 'push'
         env:
@@ -477,12 +472,10 @@ jobs:
           	--signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
           	--source-ref "refs/tags/${TAG}"
 
-          # 4. Every platform's SBOM carries components. Summing the counts and testing
-          #    the sum passes when one platform's document is empty, and the platform
-          #    whose SBOM silently empties is the one nobody looks at.
-          #    Match on an SPDX *document* rather than on any object carrying a
-          #    `packages` key: a nested empty array inside one document would otherwise
-          #    fail the release for no reason.
+          # 4. Every platform's SBOM carries components. Summing the counts would
+          #    pass with one platform's document empty. Match on an SPDX *document*,
+          #    not any object with a `packages` key: a nested empty array would fail
+          #    the release for no reason.
           docker buildx imagetools inspect "$REF" --format '{{json .SBOM}}' >sbom.json
           SBOM_COUNTS='[.. | objects | select(has("spdxVersion") and has("packages")) | .packages | length]'
           jq -e "$SBOM_COUNTS | (length > 0) and (map(. > 0) | all)" sbom.json >/dev/null \
@@ -534,13 +527,10 @@ jobs:
           #    than `docker logout`, which does not account for credentials buildx may
           #    hold elsewhere.
           #
-          #    "Unreachable" and "refused" must not collapse into one message. A blamed
-          #    cause the check cannot actually distinguish is the same defect this whole
-          #    step exists to remove, one level down: a transient network failure would
-          #    otherwise be reported as a private package, sending someone to fix a
-          #    permission that was never wrong. (`|| code=000`, not `|| echo 000`: curl
-          #    already writes 000 for a failed connection, and appending a second one
-          #    would turn "unreachable" into "refused".)
+          #    "Unreachable" and "refused" must not collapse into one message, or a
+          #    transient network failure is reported as a private package. (`|| code=000`,
+          #    not `|| echo 000`: curl already writes 000 for a failed connection, and a
+          #    second one would turn "unreachable" into "refused".)
           PRIVATE="the GHCR package is private, so nothing was published. On a package's first release that is expected: the owner sets ${IMAGE} public (Package settings -> Change visibility -> Public), then re-runs the failed jobs of this run"
           TOKEN_HTTP=$(curl -sSL --retry 3 --retry-connrefused --max-time 30 \
           	-o /tmp/ghcr-token.json -w '%{http_code}' \

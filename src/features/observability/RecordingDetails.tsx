@@ -39,9 +39,8 @@ export function RecordingDetails({
   const [reason, setReason] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
 
-  // Track legal-hold locally: the `recording` prop is a list-row snapshot, and
-  // invalidating the list does not refresh this open dialog. Flip on success so
-  // the badge, the button label, and the confirmation reflect the new state.
+  // Tracked locally: `recording` is a list-row snapshot that invalidating the
+  // list does not refresh in this open dialog. Flipped on success.
   const [held, setHeld] = useState(recording.legalHold === true);
   const [holdMessage, setHoldMessage] = useState<string | undefined>();
 

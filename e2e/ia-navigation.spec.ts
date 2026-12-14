@@ -28,10 +28,9 @@ function testJwt(nonce: string): string {
   return `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url(payload)}.`;
 }
 
-// Superset of every list envelope key across all screens (the same trick
-// e2e/smoke.spec.ts uses) - one shared body keeps whichever hook reads it
-// happy regardless of which of the ~20 nav destinations actually fired the
-// request, so navigating the whole new IA needs no per-screen precision.
+// Superset of every list envelope key across all screens (as in
+// e2e/smoke.spec.ts): one body satisfies whichever hook reads it, for any of
+// the ~20 nav destinations.
 async function stubControlPlane(page: Page): Promise<void> {
   await page.route('**/v1/healthz', (route) =>
     route.fulfill({ json: { status: 'pass' }, headers: CORS }),

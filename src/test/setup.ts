@@ -14,9 +14,8 @@ import { unwrap } from '../api/problem';
 import { clearBearer } from '../auth/tokenStore';
 import { server } from './server';
 
-// jsdom's `crypto` implements getRandomValues but NOT `subtle`. The recording
-// replay decrypt path (SLREC1 / WebCrypto) and OIDC PKCE need real WebCrypto, so
-// install Node's implementation when the environment lacks it.
+// jsdom's `crypto` lacks `subtle`, which recording decrypt and OIDC PKCE need;
+// install Node's.
 const g = globalThis as { crypto?: { subtle?: unknown } };
 if (g.crypto?.subtle === undefined) {
   Object.defineProperty(globalThis, 'crypto', {

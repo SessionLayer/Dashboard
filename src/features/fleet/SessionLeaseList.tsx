@@ -24,13 +24,12 @@ import {
 } from './api';
 
 /**
- * A stuck lease is NOT "expired but still counted" - the cap counts leases that
- * are unreleased AND unexpired, so an expired lease has already stopped
- * occupying its slot and `releasedAt` only tidies the row afterwards. It is a
- * lease that STILL counts with no live session behind it, and settling that
- * needs the active sessions for the same identity, which this collection cannot
- * see. What the lease row alone does prove is a missing `sessionId`: the
- * contract calls a pruned session row a sign of a stuck lease.
+ * A stuck lease is NOT "expired but still counted": the cap counts unreleased
+ * AND unexpired leases, so an expired one no longer occupies a slot. It is a
+ * lease that STILL counts with no live session behind it; settling that needs
+ * the identity's active sessions, which this collection cannot see. All the
+ * row proves is a missing `sessionId`, which the contract calls a sign of a
+ * stuck lease.
  */
 function orphaned(lease: SessionLeaseResource): boolean {
   return lease.countsTowardCap && lease.sessionId === undefined;

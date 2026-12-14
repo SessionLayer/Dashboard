@@ -21,11 +21,10 @@
 # build: the bundle is architecture-neutral, the template below is derived on the
 # build platform, and everything else is a copy.
 
-# Derive the nginx template from the reference header set instead of keeping a
-# second copy of the policy - security-headers.conf stays the one place it is
-# written, and deploy/headers.test.ts keeps guarding it. Both greps fail the
-# build rather than let a moved placeholder ship a CSP whose connect-src is
-# never substituted. The serve image's own shell does it, on the build platform.
+# Derive the nginx template from security-headers.conf rather than keep a second
+# copy of the policy. Both greps fail the build rather than let a moved
+# placeholder ship a CSP whose connect-src is never substituted. Runs on the
+# build platform, in the serve image's own shell.
 FROM --platform=$BUILDPLATFORM nginxinc/nginx-unprivileged:1.31-alpine@sha256:334d92979f15aaecd5dd50af5105e1230e2bb70765d45b1e2f964e7c5eda81c3 AS template
 COPY deploy/security-headers.conf /tmp/security-headers.conf
 RUN grep -q '__CP_ORIGIN__ __OIDC_ORIGIN__ __OBJECT_STORE_ORIGIN__' /tmp/security-headers.conf \

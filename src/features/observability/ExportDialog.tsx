@@ -19,7 +19,6 @@ function exportErrorMessage(error: unknown): string {
   return 'The recording could not be exported.';
 }
 
-/** A read that is not a complete, authenticated recording, held for a second click. */
 interface Held {
   bytes: Uint8Array;
   name: string;
