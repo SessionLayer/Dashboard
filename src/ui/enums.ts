@@ -2,11 +2,10 @@
  * Helpers for building controls over a closed vocabulary from the generated
  * contract types.
  *
- * A hand-written array of a union type has no exhaustiveness requirement, so a
- * value added to the contract silently disappears from the control that offers
- * it - and for a permission vocabulary that fails in the worst direction: the
- * server rejects what nobody can select, and everything looks fine. Keying a
- * Record by the union instead makes the omission a compile error.
+ * A hand-written array of a union has no exhaustiveness check, so a value added
+ * to the contract silently vanishes from the control offering it (for
+ * permissions: nobody can select what the server rejects). Keying a Record by
+ * the union makes the omission a compile error.
  */
 
 /**

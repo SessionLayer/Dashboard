@@ -173,11 +173,9 @@ function RecordingCustomerKeyDialog({
 
   const [publicKeyText, setPublicKeyText] = useState('');
   const [keyRef, setKeyRef] = useState(current?.keyRef ?? '');
-  // Deliberately NOT pre-filled from the loaded key, however tempting that looks
-  // as a convenience. The API demands the outgoing fingerprint so that replacing
-  // a key is an act the caller has to perform knowingly; filling it in from the
-  // response the page already holds would turn that confirmation into a
-  // formality and leave the guard in name only.
+  // Deliberately NOT pre-filled from the loaded key: the API demands the
+  // outgoing fingerprint so that replacing a key is a knowing act, and filling
+  // it in from the response the page holds would make the guard a formality.
   const [expectedFingerprint, setExpectedFingerprint] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
   const [derived, setDerived] = useState<Derived | undefined>();
@@ -206,9 +204,8 @@ function RecordingCustomerKeyDialog({
     };
   }, [check, publicKeyText]);
 
-  // Tagged with the input it came from, so a stale result can never stand in for
-  // the current paste - until the check has caught up there is simply no result,
-  // and submission stays blocked.
+  // Tagged with its input, so a stale result never stands in for the current
+  // paste: until the check catches up there is no result and submit is blocked.
   const fresh = derived?.publicKeyText === publicKeyText ? derived : undefined;
 
   const touched = publicKeyText.trim() !== '';

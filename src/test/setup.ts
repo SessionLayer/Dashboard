@@ -14,9 +14,8 @@ import { unwrap } from '../api/problem';
 import { clearBearer } from '../auth/tokenStore';
 import { server } from './server';
 
-// jsdom's `crypto` implements getRandomValues but NOT `subtle`. The recording
-// replay decrypt path (SLREC1 / WebCrypto) and OIDC PKCE need real WebCrypto, so
-// install Node's implementation when the environment lacks it.
+// jsdom's `crypto` lacks `subtle`, which recording decrypt and OIDC PKCE need;
+// install Node's.
 const g = globalThis as { crypto?: { subtle?: unknown } };
 if (g.crypto?.subtle === undefined) {
   Object.defineProperty(globalThis, 'crypto', {
@@ -28,14 +27,10 @@ if (g.crypto?.subtle === undefined) {
 // Each test file gets a fresh module graph, so the first query a file renders
 // runs the whole request stack cold: React Query, the openapi-fetch client
 // and its middleware, Node's fetch, and msw's interception and handler
-// matching. That cold pass used to land inside the first test's 1 s
-// findBy/waitFor budget. Measured on AuditScreen.test.tsx, the time from
-// render to the rows appearing was about three times longer for a file's
-// first render than for the next ones (about 200 ms against 60-80 ms on a
-// quiet host; close to the whole second on the shared two-CPU build host,
-// where "renders search results" timed out). One query run through the stack
-// here halves that excess, and leaves each test's budget to the work the
-// test does.
+// matching. That cold pass can eat the first test's 1 s findBy/waitFor budget
+// (about 3x a warm render; close to the whole second on a shared two-CPU
+// host, where "renders search results" timed out). One query run through the
+// stack here halves that excess.
 function WarmUp() {
   const health = useQuery({
     queryKey: ['test-setup-warm-up'],

@@ -14,8 +14,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: BASE_URL,
-    // With no retries there is no "first retry" to trace, so keep the trace
-    // of every failing test instead.
+    // No retries means no "first retry" to trace, so trace every failure.
     trace: 'retain-on-failure',
   },
   projects: [

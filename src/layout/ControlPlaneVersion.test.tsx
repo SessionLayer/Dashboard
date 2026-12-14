@@ -9,9 +9,8 @@ import { renderWithClient } from '../test/utils';
 import { ControlPlaneVersion } from './ControlPlaneVersion';
 
 describe('ControlPlaneVersion', () => {
-  // 9.9.9 deliberately matches no real release: the fixture default and the
-  // string this replaced were both `0.1.0`, so asserting that would have passed
-  // against a hardcoded literal.
+  // 9.9.9 deliberately matches no real release: the fixture default is `0.1.0`,
+  // so asserting that would pass against a hardcoded literal.
   it('reports the version the Control Plane actually advertises', async () => {
     server.use(
       http.get(`${CP_BASE_URL}/v1/version`, () =>
@@ -21,9 +20,8 @@ describe('ControlPlaneVersion', () => {
 
     renderWithClient(<ControlPlaneVersion />);
 
-    // Poll the text, not the element: the span renders immediately with the
-    // placeholder, so findByTestId would resolve before the probe answers and
-    // assert against the pending state.
+    // Poll the text: the span renders at once with the placeholder, so
+    // findByTestId would resolve before the probe answers.
     await expect
       .poll(() => screen.getByTestId('sidebar-cp-version').textContent)
       .toBe('control-plane v9.9.9');

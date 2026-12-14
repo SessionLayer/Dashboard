@@ -4,12 +4,9 @@ openapi/openapi.yaml
 recording/
 package-lock.json
 
-# The Helm chart is a separate artifact with its own conventions, and its
-# templates are Go templates that only happen to end in .yaml - Prettier parses
-# `{{- if ... }}` as a block collection inside a flow collection and rejects the
-# file. The rest of the chart is excluded for a different reason: the other three
-# components' charts live in repositories with no Prettier, and reformatting only
-# this one would make the four charts diverge from each other.
+# The templates are Go templates that only end in .yaml: Prettier rejects
+# `{{- if ... }}`. The rest of the chart is excluded so it doesn't diverge from
+# the other three components' charts, which live in repositories without Prettier.
 deploy/helm/
 
 dist/

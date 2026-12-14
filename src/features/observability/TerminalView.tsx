@@ -3,9 +3,9 @@ import type { CSSProperties } from 'react';
 import type { CellStyle, TerminalSnapshot } from './terminal';
 
 /**
- * Map a cell's style to inline CSS. Every value here is a fixed palette colour or
- * a numerically-derived `rgb(...)` string produced by the emulator - never a
- * string copied from the recording - so this cannot inject arbitrary CSS.
+ * Every value is a fixed palette colour or a numerically derived `rgb(...)`
+ * from the emulator, never a string copied from the recording, so this cannot
+ * inject arbitrary CSS.
  */
 function runStyle(s: CellStyle): CSSProperties {
   const style: CSSProperties = {};

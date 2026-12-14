@@ -4,15 +4,10 @@ import type { WormMode } from '../../api/types';
 /**
  * Deployment properties that own the session-limit cluster defaults.
  *
- * This list is hard-coded on purpose, and deleting it would cost the operator
- * the only actionable half of the message. The API reports *which* fields are
- * pinned and deliberately does not say by what - the owning property is a
- * Control Plane deployment concern and appears only in the 422 detail - but
- * "this field is pinned" without "by this property" leaves nobody able to act.
- * The names were read from the Control Plane's own configuration, not
- * transcribed from elsewhere, and the failure mode if one is ever renamed is
- * bounded by `pinnedBy` below: a pinned field this build cannot name still
- * renders pinned, never writable.
+ * Hard-coded on purpose: the API reports which fields are pinned but not by
+ * what (the property appears only in the 422 detail), and "pinned" without the
+ * property leaves the operator unable to act. A renamed property is bounded by
+ * `pinnedBy`: a pinned field this build cannot name still renders pinned.
  */
 export const DEPLOYMENT_PROPERTIES: Readonly<Record<string, string>> = {
   defaultMaxConcurrentSessions:

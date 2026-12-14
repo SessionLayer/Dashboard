@@ -1,4 +1,3 @@
-/** Whole minutes between `since` and `now`, or undefined when unknown. */
 export function trustedMinutes(
   since: string | undefined,
   now: number,

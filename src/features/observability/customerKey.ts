@@ -35,10 +35,10 @@ export interface CustomerKeyState {
 }
 
 /**
- * Holds the customer's recording decryption key in component state ONLY. The key
- * is imported non-extractable, never serialized, never sent to the Control Plane
- * or object store, and never written to storage. It vanishes when the screen
- * unmounts. Its key ID (`kid`) is what selects it for a recording.
+ * Holds the customer's recording decryption key in component state ONLY:
+ * imported non-extractable and never serialized, sent to the Control Plane or
+ * object store, or written to storage. Gone when the screen unmounts. Its `kid`
+ * selects it for a recording.
  */
 export function useCustomerKey(): CustomerKeyState {
   const [key, setKey] = useState<CustomerKey | undefined>();

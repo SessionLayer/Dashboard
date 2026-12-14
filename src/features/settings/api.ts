@@ -49,9 +49,8 @@ export function useRecordingCustomerKey() {
 }
 
 /**
- * A write here also bumps the settings row's version, so both queries are
- * invalidated - leaving the stale version in the form would turn the operator's
- * next save into a spurious 409.
+ * A write also bumps the settings row's version, so both queries are
+ * invalidated; a stale version in the form would make the next save a 409.
  */
 export function useSetRecordingCustomerKey() {
   const qc = useQueryClient();

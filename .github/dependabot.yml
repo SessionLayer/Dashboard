@@ -19,7 +19,7 @@ updates:
       # jest-dom 7 supports Vitest 4 at most and jest-dom 8 needs Vitest 5: both majors move together after 1.0.
       - dependency-name: 'vitest'
         update-types: ['version-update:semver-major']
-      # jest-dom 8 drops Vitest 4; it moves together with Vitest 5 after 1.0.
+      # Moves with Vitest 5 after 1.0 (see above).
       - dependency-name: '@testing-library/jest-dom'
         update-types: ['version-update:semver-major']
 
