@@ -40,7 +40,6 @@ function bad(ref) { printf "%s:%d: %s\n", FILENAME, FNR, ref; found = 1 }
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 
-# Dockerfiles.
 git ls-files -z -- ':(glob)**/*Dockerfile*' ':(glob)**/*.dockerfile' ':(glob)**/Containerfile*' "${EXCLUDE[@]}" |
   xargs -0 -r awk -v q="'" "$AWK_LIB"'
     FNR == 1 { delete stage; delete arg }

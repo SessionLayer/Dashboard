@@ -59,7 +59,6 @@ interface Served {
   record: RecordingResource;
 }
 
-/** Seal CAST, and build the Control Plane record the Gateway would report. */
 async function sealed(
   overrides: Partial<RecordingResource> = {},
 ): Promise<Served> {
@@ -75,7 +74,6 @@ async function sealed(
   return { pair, object, record };
 }
 
-/** Serve `record` from the Control Plane and `body` from the object store. */
 function serve(record: RecordingResource, body: Uint8Array): void {
   const signed = () =>
     ok({ url: OBJ_URL, method: 'GET', expiresAt: '2030-01-01T00:00:00Z' });

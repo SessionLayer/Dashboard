@@ -47,7 +47,7 @@ LABEL org.opencontainers.image.title="SessionLayer Dashboard" \
 # ADD unpacks a local tarball: the release asset's files, owners, modes and
 # times, exactly as packed.
 ADD dist/dashboard-dist.tgz /usr/share/nginx/html/
-# Root's, as before. No --chmod: a COPY --chmod that has to create
+# No --chmod: a COPY --chmod that has to create
 # /etc/nginx/templates gives the directory the file's mode, which nginx's user
 # cannot enter. The file is 0644 from the template stage's umask.
 COPY --from=template --chown=0:0 /tmp/security-headers.conf.template /etc/nginx/templates/security-headers.conf.template
