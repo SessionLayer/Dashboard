@@ -138,10 +138,9 @@ describe('build-time https guard', () => {
     ).toEqual([]);
   });
 
-  // An unset endpoint is no longer a build-time question: the image bakes none
-  // and reads them at start, where deploy/runtime-config.sh refuses to bring the
-  // container up without one, and src/config/runtime.ts refuses to render an app
-  // that has none. deploy/runtimeConfig.test.ts covers both.
+  // An unset endpoint is a runtime question: the image bakes none, and
+  // runtime-config.sh and src/config/runtime.ts refuse to start or render
+  // without one (covered by deploy/runtimeConfig.test.ts).
   it('passes a build that bakes nothing, leaving the endpoints to runtime', () => {
     expect(httpsBaseViolations({})).toEqual([]);
     expect(httpsBaseViolations({ VITE_CP_BASE_URL: '' })).toEqual([]);

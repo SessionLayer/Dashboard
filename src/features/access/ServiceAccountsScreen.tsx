@@ -39,10 +39,8 @@ const AUTH_METHOD_OPTIONS = enumOptions<ServiceAccountAuthMethod>({
   client_secret: 'client_secret',
 });
 
-// A separate vocabulary from the auth method, with the same members today. They
-// are kept apart rather than aliased so that the contract adding a credential
-// type, or an auth method that cannot be issued as one, does not quietly change
-// the other control.
+// Separate from the auth method's vocabulary though the members match today, so
+// a contract change to one does not quietly change the other control.
 type CredentialType = IssueServiceAccountCredentialRequest['credentialType'];
 
 const CREDENTIAL_TYPE_OPTIONS = enumOptions<CredentialType>({

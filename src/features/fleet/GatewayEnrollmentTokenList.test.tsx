@@ -315,9 +315,8 @@ describe('GatewayEnrollmentTokenList', () => {
       permissions: ['gateway:enroll'],
     });
 
-    // Await the fingerprint itself, not the section heading: the heading sits
-    // outside the panel's AsyncList and is in the DOM from the first render, so
-    // awaiting it returns while the query is still pending.
+    // Await the fingerprint, not the heading: the heading is outside the
+    // panel's AsyncList, so it returns while the query is still pending.
     expect(
       await screen.findByText(trustAnchor.fingerprintSha256),
     ).toBeInTheDocument();

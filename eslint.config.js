@@ -7,9 +7,9 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    // Generated or produced artifacts are never linted. `src/api/schema.d.ts` is
-    // emitted by `openapi-typescript` and is the contract's shape verbatim -
-    // hand-edits would be reverted by the drift check, so linting it is noise.
+    // Generated or produced artifacts are never linted: `src/api/schema.d.ts`
+    // is the contract verbatim, and hand-edits would be reverted by the drift
+    // check.
     ignores: [
       'dist',
       'coverage',
@@ -72,7 +72,6 @@ export default tseslint.config(
     files: ['eslint.config.js'],
     ...tseslint.configs.disableTypeChecked,
   },
-  // Disable stylistic rules that could conflict with Prettier (Prettier owns
-  // formatting; ESLint owns correctness). Must come last to win.
+  // Turns off rules that conflict with Prettier. Must come last to win.
   prettier,
 );

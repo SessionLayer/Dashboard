@@ -19,10 +19,9 @@ import type { PlatformPermission, RoleResource } from '../../api/types';
 import { CrudList, MutationError, OriginBadge } from './common';
 import { useCreateRole, useDeleteRole, useRoles, useUpdateRole } from './hooks';
 
-// A Record rather than an array of options: the type then requires an entry for
-// every member of the closed vocabulary, so a permission added to the contract
-// fails the build here instead of silently becoming ungrantable. Key order is the
-// contract's own and is the order the checkbox grid presents.
+// A Record, so a permission added to the contract fails the build here instead
+// of silently becoming ungrantable. Key order is the contract's and the order
+// the checkbox grid presents.
 const PERMISSION_LABELS: Record<PlatformPermission, string> = {
   'rbac:read': 'rbac:read',
   'rbac:write': 'rbac:write',

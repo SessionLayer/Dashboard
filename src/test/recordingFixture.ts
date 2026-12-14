@@ -21,7 +21,6 @@ const encoder = new TextEncoder();
 
 export interface CustomerKeypair {
   spki: Uint8Array;
-  /** The uncompressed public point. */
   point: Uint8Array;
   privateKeyPem: string;
   pkcs8: Uint8Array;

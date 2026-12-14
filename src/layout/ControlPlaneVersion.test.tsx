@@ -20,9 +20,8 @@ describe('ControlPlaneVersion', () => {
 
     renderWithClient(<ControlPlaneVersion />);
 
-    // Poll the text, not the element: the span renders immediately with the
-    // placeholder, so findByTestId would resolve before the probe answers and
-    // assert against the pending state.
+    // Poll the text: the span renders at once with the placeholder, so
+    // findByTestId would resolve before the probe answers.
     await expect
       .poll(() => screen.getByTestId('sidebar-cp-version').textContent)
       .toBe('control-plane v9.9.9');
